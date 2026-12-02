@@ -30,7 +30,7 @@ jobs:
             tail -25 build.log | while IFS= read -r l; do echo "::warning::${l:0:900}"; done
             exit 1
           fi
-          grep -E "CONFIG_ABO_USB_PROTOCOL|CONFIG_ESP_CONSOLE_SECONDARY" sdkconfig
+          grep -E "CONFIG_ABO_USB_PROTOCOL|CONFIG_ESP_CONSOLE_SECONDARY|CONFIG_LANGUAGE_" sdkconfig
           sha256sum build/merged-binary.bin | tee build/merged-binary.bin.sha256
 
       - name: Guardar el binario

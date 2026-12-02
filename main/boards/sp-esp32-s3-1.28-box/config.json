@@ -5,7 +5,8 @@
             "name": "sp-esp32-s3-1.28-box",
             "sdkconfig_append": [
                 "CONFIG_ABO_USB_PROTOCOL=y",
-                "CONFIG_ESP_CONSOLE_SECONDARY_NONE=y"
+                "CONFIG_ESP_CONSOLE_SECONDARY_NONE=y",
+                "CONFIG_LANGUAGE_ES_ES=y"
             ]
         }
     ]
