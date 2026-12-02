@@ -23,7 +23,13 @@ jobs:
         shell: bash
         run: |
           source $IDF_PATH/export.sh
-          python scripts/release.py sp-esp32-s3-1.28-box --name sp-esp32-s3-1.28-box
+          set -o pipefail
+          if ! python scripts/release.py sp-esp32-s3-1.28-box --name sp-esp32-s3-1.28-box 2>&1 | tee build.log; then
+            # Los registros de Actions piden sesión; las anotaciones son públicas: se publican las líneas del error
+            grep -nE "error|Error|ERROR|FAILED|undefined reference|fatal" build.log | grep -v "Werror=" | head -40               | while IFS= read -r l; do echo "::error::${l:0:900}"; done
+            tail -25 build.log | while IFS= read -r l; do echo "::warning::${l:0:900}"; done
+            exit 1
+          fi
           grep -E "CONFIG_ABO_USB_PROTOCOL|CONFIG_ESP_CONSOLE_SECONDARY" sdkconfig
           sha256sum build/merged-binary.bin | tee build/merged-binary.bin.sha256
 
