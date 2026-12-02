@@ -281,8 +281,13 @@ void Application::ToggleChatState() {
     } else if (device_state_ == kDeviceStateSpeaking) {
         Schedule([this]() {
             AbortSpeaking(kAbortReasonNone);
+#if CONFIG_ABO_USB_PROTOCOL
+            // Abo: como el clic en la gota de la ventana, un toque termina la conversación y deja de escuchar
+            // (sin esto, al cortar la frase el robot volvía a escuchar solo).
+            protocol_->CloseAudioChannel();
+#endif
         });
-    } else if (device_state_ == kDeviceStateListening) {
+    } else if (device_state_ == kDeviceStateListening || device_state_ == kDeviceStateConnecting) {
         Schedule([this]() {
             protocol_->CloseAudioChannel();
         });

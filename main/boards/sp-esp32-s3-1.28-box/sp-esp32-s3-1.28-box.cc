@@ -44,8 +44,21 @@ public:
         delete[] read_buffer_;
     }
 
+    // Abo: el CST816 se duerme solo a los pocos segundos y deja de contestar por I2C; con esto queda despierto.
+    void DisableAutoSleep() {
+        uint8_t buffer[2] = {0xFE, 0x01};
+        if (i2c_master_transmit(i2c_device_, buffer, 2, 100) != ESP_OK) {
+            ESP_LOGW(TAG, "Touch: could not disable auto sleep");
+        }
+    }
+
     void UpdateTouchPoint() {
-        ReadRegs(0x02, read_buffer_, 6);
+        // Abo: una lectura fallida no debe reiniciar el robot (ReadRegs usa ESP_ERROR_CHECK); se toma como «sin toque».
+        uint8_t reg = 0x02;
+        if (i2c_master_transmit_receive(i2c_device_, &reg, 1, read_buffer_, 6, 50) != ESP_OK) {
+            tp_.num = 0;
+            return;
+        }
         if (read_buffer_[0] == 0xFF)
         {
             read_buffer_[0] = 0x00;
@@ -91,7 +104,8 @@ private:
     Button boot_button_;
     Display* display_;
     esp_timer_handle_t touchpad_timer_;
-    Cst816d* cst816d_;
+    Cst816d* cst816d_ = nullptr;
+    bool touch_found_ = false;
     PowerSaveTimer* power_save_timer_;
     esp_lcd_panel_handle_t panel_ = nullptr;
 
@@ -177,6 +191,7 @@ private:
             // 只有短触才触发
             if (touch_duration < TOUCH_THRESHOLD_MS) {
                 auto& app = Application::GetInstance();
+                ESP_LOGI(TAG, "Touch tap (%lld ms) in state %d", touch_duration, (int)app.GetDeviceState());
 #if !CONFIG_ABO_USB_PROTOCOL
                 if (app.GetDeviceState() == kDeviceStateStarting &&
                     !WifiStation::GetInstance().IsConnected()) {
@@ -262,12 +277,42 @@ private:
 public:
     Spotpear_ESP32_S3_1_28_BOX() : boot_button_(BOOT_BUTTON_GPIO) {
 
+#if CONFIG_ABO_USB_PROTOCOL
+        // Abo: antes el táctil solo se encendía si la línea INT estaba en alto justo al arrancar; si el chip estaba
+        // dormido en ese instante, los toques no hacían nada. Ahora se reinicia el chip y se le pregunta si está.
+        InitializeCodecI2c_Touch();
+        gpio_set_direction(TP_PIN_NUM_TP_RST, GPIO_MODE_OUTPUT);
+        gpio_set_level(TP_PIN_NUM_TP_RST, 0);
+        vTaskDelay(pdMS_TO_TICKS(10));
+        gpio_set_level(TP_PIN_NUM_TP_RST, 1);
+        vTaskDelay(pdMS_TO_TICKS(80));
+        touch_found_ = i2c_master_probe(i2c_bus_, 0x15, 100) == ESP_OK;
+        if (touch_found_) {
+            InitializeCst816DTouchPad();
+            cst816d_->DisableAutoSleep();
+        }
+        // El log del arranque no llega al puente (aún no hay protocolo): se repite a los 10 s
+        esp_timer_create_args_t aviso_args = {
+            .callback = [](void* arg) {
+                ESP_LOGI(TAG, "Touch CST816 %s", *(bool*)arg ? "found and enabled" : "NOT found");
+            },
+            .arg = &touch_found_,
+            .dispatch_method = ESP_TIMER_TASK,
+            .name = "touch_status",
+            .skip_unhandled_events = true,
+        };
+        esp_timer_handle_t aviso;
+        if (esp_timer_create(&aviso_args, &aviso) == ESP_OK) {
+            esp_timer_start_once(aviso, 10 * 1000 * 1000);
+        }
+#else
         gpio_set_direction(TP_PIN_NUM_TP_INT, GPIO_MODE_INPUT);
         int level = gpio_get_level(TP_PIN_NUM_TP_INT);
         if (level == 1) {
             InitializeCodecI2c_Touch();
             InitializeCst816DTouchPad();
         }
+#endif
         InitializePowerSaveTimer();
         InitializeCodecI2c();
         InitializeSpi();
