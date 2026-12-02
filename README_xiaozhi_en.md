@@ -1,6 +1,6 @@
 # An MCP-based Chatbot
 
-(English | [中文](README.md) | [日本語](README_ja.md))
+(English | [中文](README_xiaozhi_zh.md) | [日本語](README_xiaozhi_ja.md))
 
 ## Video
 

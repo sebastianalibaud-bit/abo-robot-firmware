@@ -1,6 +1,6 @@
 # MCP ベースのチャットボット
 
-（日本語 | [中文](README.md) | [English](README_en.md)）
+（日本語 | [中文](README_xiaozhi_zh.md) | [English](README_xiaozhi_en.md)）
 
 ## 動画
 
