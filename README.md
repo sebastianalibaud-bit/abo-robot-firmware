@@ -25,6 +25,7 @@ robot  --USB (tramas)-->  puente (Python, en el computador)  --WebSocket 127.0.0
 | Opción `CONFIG_ABO_USB_PROTOCOL`: no inicia el WiFi ni consulta OTA | `main/Kconfig.projbuild`, `main/application.cc`, `main/boards/common/wifi_board.cc` |
 | El botón y el toque en pantalla no abren la configuración WiFi | `main/boards/sp-esp32-s3-1.28-box/sp-esp32-s3-1.28-box.cc` |
 | Configuración de la placa: protocolo USB, consola sin USB y pantalla en español (`es-ES`) | `main/boards/sp-esp32-s3-1.28-box/config.json` |
+| Las caras son la gotita de Abo con su resplandor (`abo_emojis/`, generadas por `abo-robot/cara/generar_caras.py`), sobre el fondo oscuro de su panel y sin ícono de WiFi | `main/boards/sp-esp32-s3-1.28-box/abo_emojis/`, `main/CMakeLists.txt`, `main/display/lcd_display.cc` |
 | Se quitó la dependencia `espressif2022/image_player` (ya no está en el registro y solo la usa otra placa) | `main/idf_component.yml` |
 | Compilación automática solo de esta placa | `.github/workflows/abo-build.yml` |
 
