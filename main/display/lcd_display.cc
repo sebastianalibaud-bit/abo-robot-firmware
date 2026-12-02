@@ -43,9 +43,16 @@ void LcdDisplay::InitializeLcdThemes() {
 
     // dark theme
     auto dark_theme = new LvglTheme("dark");
+#if CONFIG_ABO_USB_PROTOCOL
+    // Abo: el mismo fondo del panel de la ventana de Abo (COL_PANEL = rgb(24, 27, 31))
+    dark_theme->set_background_color(lv_color_hex(0x181B1F));
+    dark_theme->set_text_color(lv_color_hex(0xECEAE3));
+    dark_theme->set_chat_background_color(lv_color_hex(0x181B1F));
+#else
     dark_theme->set_background_color(lv_color_hex(0x000000));           //rgb(0, 0, 0)
     dark_theme->set_text_color(lv_color_hex(0xFFFFFF));                 //rgb(255, 255, 255)
     dark_theme->set_chat_background_color(lv_color_hex(0x1F1F1F));      //rgb(31, 31, 31)
+#endif
     dark_theme->set_user_bubble_color(lv_color_hex(0x00FF00));          //rgb(0, 128, 0)
     dark_theme->set_assistant_bubble_color(lv_color_hex(0x222222));     //rgb(34, 34, 34)
     dark_theme->set_system_bubble_color(lv_color_hex(0x000000));        //rgb(0, 0, 0)
@@ -71,7 +78,11 @@ LcdDisplay::LcdDisplay(esp_lcd_panel_io_handle_t panel_io, esp_lcd_panel_handle_
 
     // Load theme from settings
     Settings settings("display", false);
+#if CONFIG_ABO_USB_PROTOCOL
+    std::string theme_name = settings.GetString("theme", "dark");   // Abo: fondo oscuro, como su ventana
+#else
     std::string theme_name = settings.GetString("theme", "light");
+#endif
     current_theme_ = LvglThemeManager::GetInstance().GetTheme(theme_name);
 
     // Create a timer to hide the preview image
