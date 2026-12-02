@@ -1,0 +1,49 @@
+# Abo: compila solo la placa del robot (Spotpear ESP32-S3 1.28 BOX) con el protocolo por USB y publica el binario
+# unificado (merged-binary.bin, se graba en 0x0) como versión del repositorio (abo-build-N, la última queda como «latest»).
+name: Abo - compilar firmware
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: espressif/idf:v5.4.1
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@v4
+
+      - name: Compilar
+        shell: bash
+        run: |
+          source $IDF_PATH/export.sh
+          python scripts/release.py sp-esp32-s3-1.28-box --name sp-esp32-s3-1.28-box
+          grep -E "CONFIG_ABO_USB_PROTOCOL|CONFIG_ESP_CONSOLE_SECONDARY" sdkconfig
+          sha256sum build/merged-binary.bin | tee build/merged-binary.bin.sha256
+
+      - name: Guardar el binario
+        uses: actions/upload-artifact@v4
+        with:
+          name: abo-firmware-${{ github.sha }}
+          path: |
+            build/merged-binary.bin
+            build/merged-binary.bin.sha256
+          if-no-files-found: error
+
+      - name: Publicar como versión
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: abo-build-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: Abo - compilación ${{ github.run_number }}
+          body: "Commit ${{ github.sha }}. Grabar merged-binary.bin en 0x0."
+          make_latest: true
+          files: |
+            build/merged-binary.bin
+            build/merged-binary.bin.sha256

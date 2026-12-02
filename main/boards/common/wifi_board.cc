@@ -157,6 +157,10 @@ std::string WifiBoard::GetBoardJson() {
 }
 
 void WifiBoard::SetPowerSaveMode(bool enabled) {
+#if CONFIG_ABO_USB_PROTOCOL
+    // Abo: el WiFi nunca se inicia; no hay ahorro de energía que ajustar.
+    return;
+#endif
     auto& wifi_station = WifiStation::GetInstance();
     wifi_station.SetPowerSaveMode(enabled);
 }

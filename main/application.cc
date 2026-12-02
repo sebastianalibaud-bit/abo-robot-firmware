@@ -5,6 +5,9 @@
 #include "audio_codec.h"
 #include "mqtt_protocol.h"
 #include "websocket_protocol.h"
+#if CONFIG_ABO_USB_PROTOCOL
+#include "usb_protocol.h"
+#endif
 #include "assets/lang_config.h"
 #include "mcp_server.h"
 #include "assets.h"
@@ -381,6 +384,12 @@ void Application::Start() {
     /* Start the clock timer to update the status bar */
     esp_timer_start_periodic(clock_timer_handle_, 1000000);
 
+#if CONFIG_ABO_USB_PROTOCOL
+    // Abo: sin red. No se conecta al WiFi ni consulta OTA; solo se aplican los assets ya grabados.
+    display->UpdateStatusBar(true);
+    CheckAssetsVersion();
+    Ota ota;
+#else
     /* Wait for the network to be ready */
     board.StartNetwork();
 
@@ -393,6 +402,7 @@ void Application::Start() {
     // Check for new firmware version or get the MQTT broker address
     Ota ota;
     CheckNewVersion(ota);
+#endif
 
     // Initialize the protocol
     display->SetStatus(Lang::Strings::LOADING_PROTOCOL);
@@ -402,6 +412,9 @@ void Application::Start() {
     mcp_server.AddCommonTools();
     mcp_server.AddUserOnlyTools();
 
+#if CONFIG_ABO_USB_PROTOCOL
+    protocol_ = std::make_unique<UsbProtocol>();
+#else
     if (ota.HasMqttConfig()) {
         protocol_ = std::make_unique<MqttProtocol>();
     } else if (ota.HasWebsocketConfig()) {
@@ -410,6 +423,7 @@ void Application::Start() {
         ESP_LOGW(TAG, "No protocol specified in the OTA config, using MQTT");
         protocol_ = std::make_unique<MqttProtocol>();
     }
+#endif
 
     protocol_->OnConnected([this]() {
         DismissAlert();
