@@ -177,10 +177,12 @@ private:
             // 只有短触才触发
             if (touch_duration < TOUCH_THRESHOLD_MS) {
                 auto& app = Application::GetInstance();
+#if !CONFIG_ABO_USB_PROTOCOL
                 if (app.GetDeviceState() == kDeviceStateStarting &&
                     !WifiStation::GetInstance().IsConnected()) {
                     board.ResetWifiConfiguration();
                 }
+#endif
                 app.ToggleChatState();
             }
         }
@@ -248,9 +250,11 @@ private:
     void InitializeButtons() {
         boot_button_.OnClick([this]() {
             auto& app = Application::GetInstance();
+#if !CONFIG_ABO_USB_PROTOCOL
             if (app.GetDeviceState() == kDeviceStateStarting && !WifiStation::GetInstance().IsConnected()) {
                 ResetWifiConfiguration();
             }
+#endif
             app.ToggleChatState();
         });
     }
