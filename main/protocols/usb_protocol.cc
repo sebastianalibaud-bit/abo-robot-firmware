@@ -255,7 +255,8 @@ void UsbProtocol::HandleFrame(uint8_t type, const uint8_t* data, size_t len) {
 
     case kFrameAudio:
         last_incoming_time_ = std::chrono::steady_clock::now();
-        if (channel_open_ && on_incoming_audio_ != nullptr) {
+        // Sin exigir el canal abierto: la alarma de un aviso llega con el robot en reposo (Application decide si suena)
+        if (on_incoming_audio_ != nullptr) {
             on_incoming_audio_(std::make_unique<AudioStreamPacket>(AudioStreamPacket{
                 .sample_rate = server_sample_rate_,
                 .frame_duration = server_frame_duration_,
