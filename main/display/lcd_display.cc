@@ -836,13 +836,13 @@ void LcdDisplay::SetupUI() {
 
 #if CONFIG_ABO_USB_PROTOCOL
     // Abo: la pantalla es redonda. La cara va arriba, pegada a la barra de estado, y el texto justo debajo,
-    // angosto y con 3 líneas como máximo, para que no se pierda por los bordes curvos de abajo.
+    // angosto y con 2 líneas como máximo, para que no se pierda por los bordes curvos de abajo.
     lv_obj_set_flex_align(content_, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_row(content_, 0, 0);
     lv_obj_set_width(chat_message_label_, width_ * 0.62);
     // la barra de estado, más abajo: arriba el círculo es muy angosto y el texto se cortaba
     lv_obj_set_style_pad_top(status_bar_, 10, 0);
-    lv_obj_set_height(chat_message_label_, lv_font_get_line_height(text_font) * 3);
+    lv_obj_set_height(chat_message_label_, lv_font_get_line_height(text_font) * 2);   // Abo grande: dos líneas
     lv_label_set_long_mode(chat_message_label_, LV_LABEL_LONG_DOT);
 #endif
 
