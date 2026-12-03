@@ -44,10 +44,14 @@ Es un proyecto personal y de juego: se arma de a poco, una idea a la vez.
   y las tareas pendientes.
 - **Notas y reportes.** Las notas de Abo (las fijadas primero) y el estado de sus reportes. Con «oye Abo, actualiza
   los reportes», Abo teclea en su notebook mientras se actualizan y al terminar abre la vista con cómo quedó cada uno.
-- **Avisos.** Recordatorios, temporizadores y reuniones (10 minutos antes) aparecen en pantalla con sonido y quedan
-  ahí hasta apretar el botón.
+- **Avisos.** Recordatorios, temporizadores y reuniones (10 minutos antes) aparecen en pantalla con su alarma, que
+  suena en el robot. Un clic los quita; si no, se van solos a los 5 minutos.
+- **Espejo de Abo en el computador.** El robot copia en vivo a la app de escritorio: la misma cara, un sobre celeste
+  con los correos sin leer, un globito morado con los mensajes de Teams, y un anillo alrededor de la pantalla redonda
+  con lo que falta del temporizador, del pomodoro o de la reunión en curso.
 - **«Mutéate».** Responde con pitidos de robot en vez de la voz; «vuelve a hablar» se la devuelve.
-- **Luz.** La carcasa se ilumina verde cuando escucha y late entre verde y morado cuando habla.
+- **Luz.** La carcasa se ilumina verde cuando escucha y late entre verde y morado cuando habla. En reposo respira
+  lenta en el color de lo pendiente: verde si hay un aviso, celeste si hay correo, morado si hay Teams.
 
 ## Cómo funciona
 
@@ -71,8 +75,8 @@ suma = (tipo + bytes del largo + bytes de los datos) & 0xFF
 
 | Tipo | Sentido | Contenido |
 |---|---|---|
-| `0x01` | ambos | Texto JSON (los mensajes de XiaoZhi, más `abo_hora`, `abo_panel`, `abo_aviso`, `abo_despertar`, `abo_gesto` y `abo_vista`) |
-| `0x02` | ambos | Audio Opus de la conversación |
+| `0x01` | ambos | Texto JSON (los mensajes de XiaoZhi, más `abo_hora`, `abo_panel`, `abo_aviso`, `abo_despertar`, `abo_gesto`, `abo_vista` y `abo_espejo`) |
+| `0x02` | ambos | Audio Opus de la conversación (y la alarma de los avisos, con el robot en reposo) |
 | `0x03` | robot → PC | Audio de vigilia (reposo atento), solo para reconocer «oye Abo» |
 | `0x10` / `0x11` | robot → PC | Abrir / cerrar la conversación |
 | `0x12` / `0x13` | PC → robot | Conversación abierta / cerrada |
@@ -102,7 +106,8 @@ Todo lo propio está detrás de la opción `CONFIG_ABO_USB_PROTOCOL`, activa sol
 | Caras de Abo: 21 emociones, 7 gestos quietos, 12 animados (GIF) y 3 estados con micrófono | `main/boards/sp-esp32-s3-1.28-box/abo_emojis/` |
 | Gesto por unos segundos (`abo_gesto`), que manda sobre las demás caras hasta que vence | `main/application.*` |
 | Botón: clic, doble clic y apretado largo; sin táctil ni ahorro de energía | `main/boards/sp-esp32-s3-1.28-box/` |
-| Luz verde al escuchar, latido verde-morado al hablar | `main/led/single_led.*` |
+| Espejo: sobre de correo, globito de Teams y anillo de tiempo (`abo_espejo`) | `main/display/lcd_display.*` |
+| Luz verde al escuchar, latido verde-morado al hablar, respiro lento si hay algo pendiente | `main/led/single_led.*` |
 | Pantalla en español; solo escucha cuando se le pide (sin palabra de activación de fábrica) | `config.json`, `main/audio/` |
 | Compilación automática solo de esta placa | `.github/workflows/abo-build.yml` |
 
@@ -128,8 +133,5 @@ Antes de grabar por primera vez, conviene respaldar la memoria completa (16 MB) 
 
 ## Lo que viene
 
-- Aviso de correo nuevo, con su dibujo.
-- Un anillo alrededor de la pantalla redonda que marque el tiempo que queda de un temporizador o de una reunión.
-- Que la luz pestañee cuando hay un aviso pendiente.
 - Que lo que se personaliza de Abo en el computador (color, brillo, voz o pitidos) llegue solo al robot.
 - Que hable moviendo la cara.
