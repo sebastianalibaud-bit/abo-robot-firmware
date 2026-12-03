@@ -81,7 +81,11 @@ void Es8311AudioCodec::UpdateDeviceState() {
             .mclk_multiple = 0,
         };
         ESP_ERROR_CHECK(esp_codec_dev_open(dev_, &fs));
+#if CONFIG_ABO_USB_PROTOCOL
+        ESP_ERROR_CHECK(esp_codec_dev_set_in_gain(dev_, 36.0));     // Abo: el micrófono de este robot llega bajo
+#else
         ESP_ERROR_CHECK(esp_codec_dev_set_in_gain(dev_, AUDIO_CODEC_DEFAULT_MIC_GAIN));
+#endif
         ESP_ERROR_CHECK(esp_codec_dev_set_out_vol(dev_, output_volume_));
     } else if (!input_enabled_ && !output_enabled_ && dev_ != nullptr) {
         esp_codec_dev_close(dev_);

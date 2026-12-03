@@ -54,6 +54,14 @@ void AfeAudioProcessor::Initialize(AudioCodec* codec, int frame_duration_ms, srm
     }
 
     afe_config->agc_init = false;
+#if CONFIG_ABO_USB_PROTOCOL
+    // Abo: el micrófono de este robot llega muy bajo (~-36 dBFS a distancia de escritorio) y el reconocimiento entendía
+    // mal. Control automático de ganancia: lleva la voz a un nivel parejo sin saturar.
+    afe_config->agc_init = true;
+    afe_config->agc_mode = AFE_AGC_MODE_WEBRTC;
+    afe_config->agc_compression_gain_db = 18;
+    afe_config->agc_target_level_dbfs = 3;
+#endif
     afe_config->memory_alloc_mode = AFE_MEMORY_ALLOC_MORE_PSRAM;
 
 #ifdef CONFIG_USE_DEVICE_AEC
