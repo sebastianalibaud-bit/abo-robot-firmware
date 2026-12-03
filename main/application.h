@@ -84,6 +84,8 @@ private:
     std::string abo_hoy_, abo_tareas_, abo_proximo_, abo_notas_, abo_reportes_;
     int abo_vista_ = 0;
     bool abo_alerta_ = false;
+    int64_t abo_alerta_hasta_ = 0;   // el aviso se va solo a los 5 minutos
+    void AboQuitarAlerta();
     bool abo_atento_ = true;    // en reposo escucha «oye Abo» (atento) o nada (mudo); se recuerda entre arranques
     const char* AboCaraReposo() const { return abo_atento_ ? "abo_atento" : "abo_reposo"; }
     void AboAplicarReposo();

@@ -251,6 +251,14 @@ void Application::DismissAlert() {
 }
 
 void Application::ToggleChatState() {
+#if CONFIG_ABO_USB_PROTOCOL
+    if (device_state_ == kDeviceStateIdle && abo_alerta_) {
+        Schedule([this]() {
+            AboQuitarAlerta();
+        });
+        return;
+    }
+#endif
     if (device_state_ == kDeviceStateActivating) {
         SetDeviceState(kDeviceStateIdle);
         return;
@@ -329,6 +337,15 @@ void Application::AboCaraDelEstado() {
         AboCara("abo_escucha");
     } else if (device_state_ == kDeviceStateSpeaking) {
         AboCara("neutral");
+    }
+}
+
+void Application::AboQuitarAlerta() {
+    abo_alerta_ = false;
+    abo_alerta_hasta_ = 0;
+    if (device_state_ == kDeviceStateIdle) {
+        abo_vista_ = 0;
+        AboMostrarVista();
     }
 }
 
@@ -693,6 +710,7 @@ void Application::Start() {
                 auto display = Board::GetInstance().GetDisplay();
                 abo_vista_ = 0;
                 abo_alerta_ = true;
+                abo_alerta_hasta_ = esp_timer_get_time() / 1000 + 5 * 60 * 1000;
                 display->HideAboView();
                 Alert(titulo_s.c_str(), texto_s.c_str(), emocion_s.c_str(), Lang::Sounds::OGG_VIBRATION);
             });
@@ -796,6 +814,9 @@ void Application::MainEventLoop() {
             auto display = Board::GetInstance().GetDisplay();
             display->UpdateStatusBar();
 #if CONFIG_ABO_USB_PROTOCOL
+            if (abo_alerta_ && abo_alerta_hasta_ != 0 && esp_timer_get_time() / 1000 > abo_alerta_hasta_) {
+                AboQuitarAlerta();
+            }
             if (abo_gesto_hasta_ != 0 && !AboGestoActivo()) {
                 abo_gesto_hasta_ = 0;
                 AboCaraDelEstado();
