@@ -54,6 +54,7 @@ public:
     void ToggleChatState();
     void AboCambiarVista();
     void AboAlternarAtento();   // Abo: Boot apretado largo: atento («oye Abo») <-> mudo     // Abo: doble clic en Boot, en reposo: cara -> Hoy -> Tareas -> cara
+    uint32_t AboColorPendiente() const;     // Abo: color de la luz en reposo si hay algo pendiente (0 = nada)
     void StartListening();
     void StopListening();
     void Reboot();
@@ -91,6 +92,7 @@ private:
     void AboAplicarReposo();
     // Gesto puesto por el puente (abo_gesto): manda sobre las demás caras hasta que vence; luego vuelve la del estado
     int64_t abo_gesto_hasta_ = 0;
+    int abo_correo_ = 0, abo_chat_ = 0;   // espejo de la ventana: correos y mensajes de Teams sin mirar
     bool AboGestoActivo() const;
     void AboCara(const char* emocion);      // cambia la cara salvo que haya un gesto en curso
     void AboCaraDelEstado();   // hay un aviso en pantalla: no se tapa hasta que se apriete el botón

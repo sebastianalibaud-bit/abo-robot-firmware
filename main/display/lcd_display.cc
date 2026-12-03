@@ -977,6 +977,90 @@ void LcdDisplay::SetAboView(const char* title, const char* body) {
     lv_obj_move_foreground(abo_view_);
 }
 
+void LcdDisplay::SetAboEspejo(int correo, int chat, int anillo, uint32_t color) {
+    DisplayLockGuard lock(this);
+    if (current_theme_ == nullptr) {
+        return;
+    }
+    LvglTheme* lvgl_theme = static_cast<LvglTheme*>(current_theme_);
+    auto text_font = lvgl_theme->text_font()->font();
+    lv_obj_t* capa = lv_layer_top();     // sobre todo: la cara, las vistas y los avisos
+    if (abo_anillo_ == nullptr) {
+        // El anillo, pegado al borde de la pantalla redonda: lo que falta del temporizador, pomodoro o reunión
+        abo_anillo_ = lv_arc_create(capa);
+        lv_obj_set_size(abo_anillo_, width_, height_);
+        lv_obj_center(abo_anillo_);
+        lv_arc_set_rotation(abo_anillo_, 270);
+        lv_arc_set_bg_angles(abo_anillo_, 0, 360);
+        lv_arc_set_range(abo_anillo_, 0, 1000);
+        lv_obj_remove_style(abo_anillo_, nullptr, LV_PART_KNOB);
+        lv_obj_remove_flag(abo_anillo_, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_style_pad_all(abo_anillo_, 0, 0);
+        lv_obj_set_style_arc_width(abo_anillo_, 5, LV_PART_MAIN);
+        lv_obj_set_style_arc_width(abo_anillo_, 5, LV_PART_INDICATOR);
+        lv_obj_set_style_arc_color(abo_anillo_, lv_color_hex(0x2A2F36), LV_PART_MAIN);
+        lv_obj_set_style_arc_rounded(abo_anillo_, true, LV_PART_INDICATOR);
+
+        // El sobre de correo: un rectángulo celeste con la solapa en V, y la cantidad al lado
+        abo_correo_ = lv_obj_create(capa);
+        lv_obj_set_size(abo_correo_, 22, 15);
+        lv_obj_set_style_bg_color(abo_correo_, lv_color_hex(0x00ADEF), 0);
+        lv_obj_set_style_bg_opa(abo_correo_, LV_OPA_COVER, 0);
+        lv_obj_set_style_border_width(abo_correo_, 0, 0);
+        lv_obj_set_style_radius(abo_correo_, 2, 0);
+        lv_obj_set_style_pad_all(abo_correo_, 0, 0);
+        lv_obj_remove_flag(abo_correo_, LV_OBJ_FLAG_SCROLLABLE);
+        static lv_point_precise_t solapa[] = {{1, 1}, {11, 8}, {21, 1}};
+        lv_obj_t* v = lv_line_create(abo_correo_);
+        lv_line_set_points(v, solapa, 3);
+        lv_obj_set_style_line_width(v, 2, 0);
+        lv_obj_set_style_line_color(v, lv_color_hex(0x181B1F), 0);
+        lv_obj_align(abo_correo_, LV_ALIGN_TOP_MID, -62, 38);
+        abo_correo_n_ = lv_label_create(capa);
+        lv_obj_set_style_text_font(abo_correo_n_, text_font, 0);
+        lv_obj_set_style_text_color(abo_correo_n_, lv_color_hex(0x00ADEF), 0);
+        lv_obj_align_to(abo_correo_n_, abo_correo_, LV_ALIGN_OUT_RIGHT_MID, 4, 0);
+
+        // Teams: un globito morado con la cantidad adentro, como el círculo de la ventana
+        abo_chat_ = lv_obj_create(capa);
+        lv_obj_set_size(abo_chat_, 24, 24);
+        lv_obj_set_style_bg_color(abo_chat_, lv_color_hex(0x7B68EE), 0);
+        lv_obj_set_style_bg_opa(abo_chat_, LV_OPA_COVER, 0);
+        lv_obj_set_style_border_width(abo_chat_, 0, 0);
+        lv_obj_set_style_radius(abo_chat_, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_pad_all(abo_chat_, 0, 0);
+        lv_obj_remove_flag(abo_chat_, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_align(abo_chat_, LV_ALIGN_TOP_MID, 56, 34);
+        abo_chat_n_ = lv_label_create(abo_chat_);
+        lv_obj_set_style_text_font(abo_chat_n_, text_font, 0);
+        lv_obj_set_style_text_color(abo_chat_n_, lv_color_hex(0xFFFFFF), 0);
+        lv_obj_center(abo_chat_n_);
+    }
+    if (anillo < 0) {
+        lv_obj_add_flag(abo_anillo_, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_set_style_arc_color(abo_anillo_, lv_color_hex(color), LV_PART_INDICATOR);
+        lv_arc_set_value(abo_anillo_, anillo > 1000 ? 1000 : anillo);
+        lv_obj_remove_flag(abo_anillo_, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (correo > 0) {
+        lv_label_set_text_fmt(abo_correo_n_, "%d", correo > 99 ? 99 : correo);
+        lv_obj_align_to(abo_correo_n_, abo_correo_, LV_ALIGN_OUT_RIGHT_MID, 4, 0);
+        lv_obj_remove_flag(abo_correo_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_remove_flag(abo_correo_n_, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_add_flag(abo_correo_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(abo_correo_n_, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (chat > 0) {
+        lv_label_set_text_fmt(abo_chat_n_, "%d", chat > 9 ? 9 : chat);
+        lv_obj_center(abo_chat_n_);
+        lv_obj_remove_flag(abo_chat_, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_add_flag(abo_chat_, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
 void LcdDisplay::HideAboView() {
     DisplayLockGuard lock(this);
     if (abo_view_ != nullptr) {

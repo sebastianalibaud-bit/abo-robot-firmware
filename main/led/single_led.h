@@ -27,6 +27,8 @@ private:
     int64_t respira_t0_ = 0;
 
     void StartRespira();
+    uint32_t pulso_color_ = 0;      // Abo: en reposo, respira lento en este color mientras haya algo pendiente
+    void StartPulso(uint32_t color);
 
     void StartBlinkTask(int times, int interval_ms);
     void OnBlinkTimer();

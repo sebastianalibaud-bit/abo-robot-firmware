@@ -38,6 +38,9 @@ public:
     // Abo: una vista a pantalla completa (título + texto) sobre la cara, y ocultarla. Sin efecto en otras pantallas.
     virtual void SetAboView(const char* title, const char* body) {}
     virtual void HideAboView() {}
+    // Abo: el espejo de la ventana: sobre de correo y globito de Teams con la cantidad, y el anillo alrededor de la
+    // pantalla (anillo en milésimas de lo que falta; -1 = sin anillo)
+    virtual void SetAboEspejo(int correo, int chat, int anillo, uint32_t color) {}
     virtual void SetTheme(Theme* theme);
     virtual Theme* GetTheme() { return current_theme_; }
     virtual void UpdateStatusBar(bool update_all = false);

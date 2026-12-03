@@ -340,9 +340,23 @@ void Application::AboCaraDelEstado() {
     }
 }
 
+uint32_t Application::AboColorPendiente() const {
+    if (abo_alerta_) {
+        return 0x7EE2B2;     // un aviso sin atender: el verde de Abo
+    }
+    if (abo_correo_ > 0) {
+        return 0x00ADEF;     // correo: celeste, como el sobre
+    }
+    if (abo_chat_ > 0) {
+        return 0x7B68EE;     // Teams: morado, como el globito
+    }
+    return 0;
+}
+
 void Application::AboQuitarAlerta() {
     abo_alerta_ = false;
     abo_alerta_hasta_ = 0;
+    Board::GetInstance().GetLed()->OnStateChanged();
     if (device_state_ == kDeviceStateIdle) {
         abo_vista_ = 0;
         AboMostrarVista();
@@ -674,10 +688,36 @@ void Application::Start() {
             if (cJSON_IsString(nombre)) {
                 Schedule([this, nombre_s = std::string(nombre->valuestring),
                           ms = (int64_t)((cJSON_IsNumber(segundos) ? segundos->valuedouble : 3.0) * 1000)]() {
+                    if (nombre_s.empty() || ms <= 0) {
+                        // Termina el gesto (por ejemplo, la ventana dejó la cara que el robot copiaba)
+                        abo_gesto_hasta_ = 0;
+                        AboCaraDelEstado();
+                        return;
+                    }
                     abo_gesto_hasta_ = esp_timer_get_time() / 1000 + ms;
                     Board::GetInstance().GetDisplay()->SetEmotion(nombre_s.c_str());
                 });
             }
+        } else if (strcmp(type->valuestring, "abo_espejo") == 0) {
+            // El espejo de la ventana: correos y Teams sin mirar, y el anillo del temporizador, pomodoro o reunión
+            auto correo = cJSON_GetObjectItem(root, "correo");
+            auto chat = cJSON_GetObjectItem(root, "chat");
+            auto anillo = cJSON_GetObjectItem(root, "anillo");
+            auto color = cJSON_GetObjectItem(root, "color");
+            int c = cJSON_IsNumber(correo) ? correo->valueint : 0;
+            int h = cJSON_IsNumber(chat) ? chat->valueint : 0;
+            int a = cJSON_IsNumber(anillo) ? anillo->valueint : -1;
+            uint32_t col = cJSON_IsNumber(color) ? (uint32_t)color->valuedouble : 0x7EE2B2;
+            Schedule([this, c, h, a, col]() {
+                bool antes = abo_correo_ > 0 || abo_chat_ > 0;
+                bool ahora = c > 0 || h > 0;
+                abo_correo_ = c;
+                abo_chat_ = h;
+                Board::GetInstance().GetDisplay()->SetAboEspejo(c, h, a, col);
+                if (antes != ahora && device_state_ == kDeviceStateIdle) {
+                    Board::GetInstance().GetLed()->OnStateChanged();
+                }
+            });
         } else if (strcmp(type->valuestring, "abo_vista") == 0) {
             // El puente abre una vista (por ejemplo, los reportes cuando terminan de actualizarse)
             auto vista = cJSON_GetObjectItem(root, "vista");
@@ -713,6 +753,7 @@ void Application::Start() {
                 abo_alerta_hasta_ = esp_timer_get_time() / 1000 + 5 * 60 * 1000;
                 display->HideAboView();
                 Alert(titulo_s.c_str(), texto_s.c_str(), emocion_s.c_str(), Lang::Sounds::OGG_VIBRATION);
+                Board::GetInstance().GetLed()->OnStateChanged();     // la luz respira hasta que se atienda
             });
 #endif
         } else if (strcmp(type->valuestring, "alert") == 0) {
@@ -903,6 +944,12 @@ void Application::SetDeviceState(DeviceState state) {
     led->OnStateChanged();
 #if CONFIG_ABO_USB_PROTOCOL
     abo_alerta_ = false;
+    if (state == kDeviceStateConnecting) {
+        abo_gesto_hasta_ = 0;     // empieza una conversación: la cara que copiaba de la ventana deja paso
+    }
+    if (state == kDeviceStateIdle) {
+        led->OnStateChanged();    // ya sin el aviso: la luz respira solo si queda correo o Teams sin mirar
+    }
     if (state != kDeviceStateIdle) {
         abo_vista_ = 0;
         display->HideAboView();
