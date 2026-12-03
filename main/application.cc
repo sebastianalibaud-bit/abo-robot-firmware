@@ -311,6 +311,27 @@ void Application::AboCambiarVista() {
     });
 }
 
+bool Application::AboGestoActivo() const {
+    return abo_gesto_hasta_ != 0 && esp_timer_get_time() / 1000 < abo_gesto_hasta_;
+}
+
+void Application::AboCara(const char* emocion) {
+    if (!AboGestoActivo()) {
+        Board::GetInstance().GetDisplay()->SetEmotion(emocion);
+    }
+}
+
+void Application::AboCaraDelEstado() {
+    // Al vencer un gesto vuelve la cara que corresponde al estado (en hablando, la próxima emoción del modelo)
+    if (device_state_ == kDeviceStateIdle && !abo_alerta_) {
+        AboCara(AboCaraReposo());
+    } else if (device_state_ == kDeviceStateListening) {
+        AboCara("abo_escucha");
+    } else if (device_state_ == kDeviceStateSpeaking) {
+        AboCara("neutral");
+    }
+}
+
 void Application::AboAplicarReposo() {
     // Atento: el micrófono sigue andando y su audio va solo al oído local del puente. Mudo: micrófono apagado.
     if (protocol_) {
@@ -346,7 +367,7 @@ void Application::AboMostrarVista() {
         display->SetAboView("Tareas", abo_tareas_.empty() ? "Sin tareas pendientes" : abo_tareas_.c_str());
     } else {
         display->HideAboView();
-        display->SetEmotion(AboCaraReposo());
+        AboCara(AboCaraReposo());
         display->SetStatus(Lang::Strings::STANDBY);
         display->SetChatMessage("system", abo_proximo_.c_str());
     }
@@ -563,7 +584,11 @@ void Application::Start() {
             auto emotion = cJSON_GetObjectItem(root, "emotion");
             if (cJSON_IsString(emotion)) {
                 Schedule([this, display, emotion_str = std::string(emotion->valuestring)]() {
+#if CONFIG_ABO_USB_PROTOCOL
+                    AboCara(emotion_str.c_str());
+#else
                     display->SetEmotion(emotion_str.c_str());
+#endif
                 });
             }
         } else if (strcmp(type->valuestring, "mcp") == 0) {
@@ -615,6 +640,17 @@ void Application::Start() {
                     AboMostrarVista();
                 }
             });
+        } else if (strcmp(type->valuestring, "abo_gesto") == 0) {
+            // Un gesto de Abo por unos segundos (baila, asiente, niega, se marea, teclea…), elegido por el puente
+            auto nombre = cJSON_GetObjectItem(root, "nombre");
+            auto segundos = cJSON_GetObjectItem(root, "segundos");
+            if (cJSON_IsString(nombre)) {
+                Schedule([this, nombre_s = std::string(nombre->valuestring),
+                          ms = (int64_t)((cJSON_IsNumber(segundos) ? segundos->valuedouble : 3.0) * 1000)]() {
+                    abo_gesto_hasta_ = esp_timer_get_time() / 1000 + ms;
+                    Board::GetInstance().GetDisplay()->SetEmotion(nombre_s.c_str());
+                });
+            }
         } else if (strcmp(type->valuestring, "abo_despertar") == 0) {
             // El oído local del puente oyó «oye Abo»: se abre la conversación, como al apretar el botón
             Schedule([this]() {
@@ -734,6 +770,12 @@ void Application::MainEventLoop() {
             clock_ticks_++;
             auto display = Board::GetInstance().GetDisplay();
             display->UpdateStatusBar();
+#if CONFIG_ABO_USB_PROTOCOL
+            if (abo_gesto_hasta_ != 0 && !AboGestoActivo()) {
+                abo_gesto_hasta_ = 0;
+                AboCaraDelEstado();
+            }
+#endif
         
             // Print the debug info every 10 seconds
             if (clock_ticks_ % 10 == 0) {
@@ -826,7 +868,7 @@ void Application::SetDeviceState(DeviceState state) {
             display->SetStatus(Lang::Strings::STANDBY);
 #if CONFIG_ABO_USB_PROTOCOL
             // Abo en reposo: atento (micrófono gris: solo espera «oye Abo») o mudo (micrófono tachado: no escucha nada)
-            display->SetEmotion(AboCaraReposo());
+            AboCara(AboCaraReposo());
             AboMostrarVista();
             AboAplicarReposo();
 #else
@@ -843,7 +885,7 @@ void Application::SetDeviceState(DeviceState state) {
         case kDeviceStateListening:
             display->SetStatus(Lang::Strings::LISTENING);
 #if CONFIG_ABO_USB_PROTOCOL
-            display->SetEmotion("abo_escucha");     // micrófono verde: te está escuchando
+            AboCara("abo_escucha");     // micrófono verde: te está escuchando
 #else
             display->SetEmotion("neutral");
 #endif

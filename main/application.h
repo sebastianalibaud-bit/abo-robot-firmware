@@ -85,7 +85,12 @@ private:
     bool abo_alerta_ = false;
     bool abo_atento_ = true;    // en reposo escucha «oye Abo» (atento) o nada (mudo); se recuerda entre arranques
     const char* AboCaraReposo() const { return abo_atento_ ? "abo_atento" : "abo_reposo"; }
-    void AboAplicarReposo();   // hay un aviso en pantalla: no se tapa hasta que se apriete el botón
+    void AboAplicarReposo();
+    // Gesto puesto por el puente (abo_gesto): manda sobre las demás caras hasta que vence; luego vuelve la del estado
+    int64_t abo_gesto_hasta_ = 0;
+    bool AboGestoActivo() const;
+    void AboCara(const char* emocion);      // cambia la cara salvo que haya un gesto en curso
+    void AboCaraDelEstado();   // hay un aviso en pantalla: no se tapa hasta que se apriete el botón
     void AboMostrarVista();
     AudioService audio_service_;
 

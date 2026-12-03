@@ -24,8 +24,11 @@ Es un proyecto personal y de juego: se arma de a poco, una idea a la vez.
 ## Qué hace
 
 - **Conversa con Abo.** Escucha, Abo piensa y responde con su voz; lo que dice aparece también en la pantalla.
-- **Tiene la cara de Abo.** La misma gotita de su ventana, con su brillo verde y sus gestos (feliz, pensando,
-  sorprendido…). En reposo parpadea.
+- **Tiene la cara de Abo.** La misma gotita de su ventana, con su brillo y sus gestos (feliz, pensando,
+  sorprendido…). En reposo parpadea, y tiene gestos con movimiento: baila, asiente, niega, se ríe saltando, se
+  marea, se enorgullece, bosteza, cabecea de sueño, salta en alerta con los avisos y teclea en su notebook.
+- **Vive solo.** Si le pides que baile, baila; si completas una tarea, se enorgullece; si pasa mucho rato sin que le
+  hables, bosteza.
 - **«Oye Abo».** En reposo atento, basta llamarlo para que empiece a escuchar. La llamada se reconoce en el
   computador, sin internet.
 - **Un botón para todo** (el robot no tiene pantalla táctil):
@@ -66,7 +69,7 @@ suma = (tipo + bytes del largo + bytes de los datos) & 0xFF
 
 | Tipo | Sentido | Contenido |
 |---|---|---|
-| `0x01` | ambos | Texto JSON (los mensajes de XiaoZhi, más `abo_hora`, `abo_panel`, `abo_aviso`, `abo_despertar`) |
+| `0x01` | ambos | Texto JSON (los mensajes de XiaoZhi, más `abo_hora`, `abo_panel`, `abo_aviso`, `abo_despertar` y `abo_gesto`) |
 | `0x02` | ambos | Audio Opus de la conversación |
 | `0x03` | robot → PC | Audio de vigilia (reposo atento), solo para reconocer «oye Abo» |
 | `0x10` / `0x11` | robot → PC | Abrir / cerrar la conversación |
@@ -94,7 +97,8 @@ Todo lo propio está detrás de la opción `CONFIG_ABO_USB_PROTOCOL`, activa sol
 | Protocolo por USB, con audio de vigilia | `main/protocols/usb_protocol.*` |
 | Sin WiFi ni OTA; hora, vistas, avisos y modo atento/mudo | `main/application.*` |
 | Vista a pantalla completa (Hoy, Tareas), tema oscuro, diseño para la pantalla redonda | `main/display/*` |
-| Caras de Abo (21 gestos y 3 estados con micrófono) | `main/boards/sp-esp32-s3-1.28-box/abo_emojis/` |
+| Caras de Abo: 21 emociones, 7 gestos quietos, 12 animados (GIF) y 3 estados con micrófono | `main/boards/sp-esp32-s3-1.28-box/abo_emojis/` |
+| Gesto por unos segundos (`abo_gesto`), que manda sobre las demás caras hasta que vence | `main/application.*` |
 | Botón: clic, doble clic y apretado largo; sin táctil ni ahorro de energía | `main/boards/sp-esp32-s3-1.28-box/` |
 | Luz verde al escuchar, latido verde-morado al hablar | `main/led/single_led.*` |
 | Pantalla en español; solo escucha cuando se le pide (sin palabra de activación de fábrica) | `config.json`, `main/audio/` |
@@ -126,4 +130,5 @@ Antes de grabar por primera vez, conviene respaldar la memoria completa (16 MB) 
 - Un anillo alrededor de la pantalla redonda que marque el tiempo que queda de un temporizador o de una reunión.
 - Que la luz pestañee cuando hay un aviso pendiente.
 - Que lo que se personaliza de Abo en el computador (color, brillo, voz o pitidos) llegue solo al robot.
-- Caras animadas al hablar.
+- Que hable moviendo la cara.
+- Notas, y una vista de reportes con semáforo.
