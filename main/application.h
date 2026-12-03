@@ -52,7 +52,8 @@ public:
     void DismissAlert();
     void AbortSpeaking(AbortReason reason);
     void ToggleChatState();
-    void AboCambiarVista();     // Abo: doble clic en Boot, en reposo: cara -> Hoy -> Tareas -> cara
+    void AboCambiarVista();
+    void AboAlternarAtento();   // Abo: Boot apretado largo: atento («oye Abo») <-> mudo     // Abo: doble clic en Boot, en reposo: cara -> Hoy -> Tareas -> cara
     void StartListening();
     void StopListening();
     void Reboot();
@@ -81,7 +82,10 @@ private:
     // Abo: lo que manda el puente para las vistas, y la vista que se ve en reposo (0 cara, 1 hoy, 2 tareas)
     std::string abo_hoy_, abo_tareas_, abo_proximo_;
     int abo_vista_ = 0;
-    bool abo_alerta_ = false;   // hay un aviso en pantalla: no se tapa hasta que se apriete el botón
+    bool abo_alerta_ = false;
+    bool abo_atento_ = true;    // en reposo escucha «oye Abo» (atento) o nada (mudo); se recuerda entre arranques
+    const char* AboCaraReposo() const { return abo_atento_ ? "abo_atento" : "abo_reposo"; }
+    void AboAplicarReposo();   // hay un aviso en pantalla: no se tapa hasta que se apriete el botón
     void AboMostrarVista();
     AudioService audio_service_;
 

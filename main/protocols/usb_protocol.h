@@ -7,6 +7,8 @@
 // Trama (ambos sentidos):  AB BA | tipo (1) | largo (2, little-endian) | datos (largo) | suma (1)
 //   suma = (tipo + bytes del largo + bytes de los datos) & 0xFF
 // Tipos: 0x01 texto JSON, 0x02 audio Opus, 0x10 abrir (robot -> PC, JSON con device_id/client_id/version),
+//        0x03 audio de vigilia (robot -> PC): con la conversación cerrada, para que el puente escuche «oye Abo»;
+//        no se reenvía a Abo
 //        0x11 cerrar (robot -> PC), 0x12 abierto (PC -> robot), 0x13 cerrado (PC -> robot), 0x14 latido (PC -> robot,
 //        cada 2 s: avisa que el puente está leyendo), 0x20 log (robot -> PC)
 
@@ -28,6 +30,7 @@ public:
     enum FrameType : uint8_t {
         kFrameText = 0x01,
         kFrameAudio = 0x02,
+        kFrameVigilia = 0x03,
         kFrameOpen = 0x10,
         kFrameClose = 0x11,
         kFrameOpened = 0x12,
@@ -44,6 +47,7 @@ public:
     bool OpenAudioChannel() override;
     void CloseAudioChannel() override;
     bool IsAudioChannelOpened() const override;
+    void SetVigilia(bool enabled) override { vigilia_ = enabled; }
 
     // Envía una trama completa; false si el USB no la aceptó dentro del plazo. wait_ms = 0: no espera el candado.
     bool SendFrame(uint8_t type, const uint8_t* data, size_t len, int wait_ms = 100);
@@ -57,6 +61,7 @@ private:
     TaskHandle_t reader_task_ = nullptr;
     std::atomic<bool> channel_open_{false};
     std::atomic<bool> bridge_alive_{false};
+    std::atomic<bool> vigilia_{false};
 
     void ReaderLoop();
     void HandleFrame(uint8_t type, const uint8_t* data, size_t len);

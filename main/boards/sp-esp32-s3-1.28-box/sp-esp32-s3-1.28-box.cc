@@ -285,6 +285,10 @@ private:
         boot_button_.OnDoubleClick([]() {
             Application::GetInstance().AboCambiarVista();
         });
+        // Abo: apretado largo: atento a «oye Abo» <-> micrófono apagado
+        boot_button_.OnLongPress([]() {
+            Application::GetInstance().AboAlternarAtento();
+        });
 #endif
     }
 

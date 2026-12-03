@@ -311,6 +311,33 @@ void Application::AboCambiarVista() {
     });
 }
 
+void Application::AboAplicarReposo() {
+    // Atento: el micrófono sigue andando y su audio va solo al oído local del puente. Mudo: micrófono apagado.
+    if (protocol_) {
+        protocol_->SetVigilia(abo_atento_);
+    }
+    audio_service_.EnableVoiceProcessing(abo_atento_);
+}
+
+void Application::AboAlternarAtento() {
+    Schedule([this]() {
+        abo_atento_ = !abo_atento_;
+        {
+            Settings settings("abo", true);
+            settings.SetInt("atento", abo_atento_ ? 1 : 0);
+        }
+        auto display = Board::GetInstance().GetDisplay();
+        display->ShowNotification(abo_atento_ ? "Atento: oye Abo" : "Micrófono apagado", 2500);
+        audio_service_.PlaySound(Lang::Sounds::OGG_POPUP);
+        if (device_state_ == kDeviceStateIdle) {
+            abo_vista_ = 0;
+            abo_alerta_ = false;
+            AboMostrarVista();
+            AboAplicarReposo();
+        }
+    });
+}
+
 void Application::AboMostrarVista() {
     auto display = Board::GetInstance().GetDisplay();
     if (abo_vista_ == 1) {
@@ -319,7 +346,7 @@ void Application::AboMostrarVista() {
         display->SetAboView("Tareas", abo_tareas_.empty() ? "Sin tareas pendientes" : abo_tareas_.c_str());
     } else {
         display->HideAboView();
-        display->SetEmotion("abo_reposo");
+        display->SetEmotion(AboCaraReposo());
         display->SetStatus(Lang::Strings::STANDBY);
         display->SetChatMessage("system", abo_proximo_.c_str());
     }
@@ -449,6 +476,10 @@ void Application::Start() {
     mcp_server.AddUserOnlyTools();
 
 #if CONFIG_ABO_USB_PROTOCOL
+    {
+        Settings settings("abo", false);
+        abo_atento_ = settings.GetInt("atento", 1) != 0;
+    }
     protocol_ = std::make_unique<UsbProtocol>();
 #else
     if (ota.HasMqttConfig()) {
@@ -582,6 +613,13 @@ void Application::Start() {
                 abo_proximo_ = proximo_s;
                 if (device_state_ == kDeviceStateIdle && !abo_alerta_) {
                     AboMostrarVista();
+                }
+            });
+        } else if (strcmp(type->valuestring, "abo_despertar") == 0) {
+            // El oído local del puente oyó «oye Abo»: se abre la conversación, como al apretar el botón
+            Schedule([this]() {
+                if (device_state_ == kDeviceStateIdle && abo_atento_) {
+                    ToggleChatState();
                 }
             });
         } else if (strcmp(type->valuestring, "abo_aviso") == 0) {
@@ -787,13 +825,14 @@ void Application::SetDeviceState(DeviceState state) {
         case kDeviceStateIdle:
             display->SetStatus(Lang::Strings::STANDBY);
 #if CONFIG_ABO_USB_PROTOCOL
-            // Abo en reposo: micrófono tachado al lado, y debajo la próxima cita del día
-            display->SetEmotion("abo_reposo");
+            // Abo en reposo: atento (micrófono gris: solo espera «oye Abo») o mudo (micrófono tachado: no escucha nada)
+            display->SetEmotion(AboCaraReposo());
             AboMostrarVista();
+            AboAplicarReposo();
 #else
             display->SetEmotion("neutral");
-#endif
             audio_service_.EnableVoiceProcessing(false);
+#endif
             audio_service_.EnableWakeWordDetection(true);
             break;
         case kDeviceStateConnecting:
@@ -809,6 +848,15 @@ void Application::SetDeviceState(DeviceState state) {
             display->SetEmotion("neutral");
 #endif
 
+#if CONFIG_ABO_USB_PROTOCOL
+            // Si venía atento, el procesador de audio ya está andando: igual hay que avisar al servidor que escuche
+            if (protocol_) {
+                protocol_->SetVigilia(false);
+                if (audio_service_.IsAudioProcessorRunning()) {
+                    protocol_->SendStartListening(listening_mode_);
+                }
+            }
+#endif
             // Make sure the audio processor is running
             if (!audio_service_.IsAudioProcessorRunning()) {
                 // Send the start listening command

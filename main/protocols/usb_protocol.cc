@@ -111,6 +111,10 @@ bool UsbProtocol::SendFrame(uint8_t type, const uint8_t* data, size_t len, int w
 
 bool UsbProtocol::SendAudio(std::unique_ptr<AudioStreamPacket> packet) {
     if (!channel_open_) {
+        if (vigilia_) {     // reposo atento: el audio va solo al oído local del puente; si nadie lee, se pierde
+            SendFrame(kFrameVigilia, packet->payload.data(), packet->payload.size(), 20);
+            return true;
+        }
         return false;
     }
     return SendFrame(kFrameAudio, packet->payload.data(), packet->payload.size());
