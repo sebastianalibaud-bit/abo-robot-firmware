@@ -37,6 +37,7 @@ protected:
     lv_obj_t* abo_correo_n_ = nullptr;
     lv_obj_t* abo_chat_ = nullptr;
     lv_obj_t* abo_chat_n_ = nullptr;
+    lv_obj_t* abo_ocupado_ = nullptr;       // «En reunión» / «No molestar», abajo
     lv_obj_t* chat_message_label_ = nullptr;
     esp_timer_handle_t preview_timer_ = nullptr;
     std::unique_ptr<LvglImage> preview_image_cached_ = nullptr;
@@ -56,7 +57,7 @@ public:
     virtual void SetChatMessage(const char* role, const char* content) override;
     virtual void SetAboView(const char* title, const char* body) override;
     virtual void HideAboView() override;
-    virtual void SetAboEspejo(int correo, int chat, int anillo, uint32_t color) override;
+    virtual void SetAboEspejo(int correo, int chat, int anillo, uint32_t color, const char* ocupado) override;
     virtual void SetPreviewImage(std::unique_ptr<LvglImage> image) override;
 
     // Add theme switching function

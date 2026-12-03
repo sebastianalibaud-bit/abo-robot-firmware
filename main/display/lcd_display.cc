@@ -977,7 +977,7 @@ void LcdDisplay::SetAboView(const char* title, const char* body) {
     lv_obj_move_foreground(abo_view_);
 }
 
-void LcdDisplay::SetAboEspejo(int correo, int chat, int anillo, uint32_t color) {
+void LcdDisplay::SetAboEspejo(int correo, int chat, int anillo, uint32_t color, const char* ocupado) {
     DisplayLockGuard lock(this);
     if (current_theme_ == nullptr) {
         return;
@@ -1035,6 +1035,24 @@ void LcdDisplay::SetAboEspejo(int correo, int chat, int anillo, uint32_t color) 
         lv_obj_set_style_text_font(abo_chat_n_, text_font, 0);
         lv_obj_set_style_text_color(abo_chat_n_, lv_color_hex(0xFFFFFF), 0);
         lv_obj_center(abo_chat_n_);
+
+        // Reunión o «no molestar»: una etiqueta con fondo, abajo al centro (ahí la pantalla redonda aún tiene ancho)
+        abo_ocupado_ = lv_label_create(capa);
+        lv_obj_set_style_text_font(abo_ocupado_, text_font, 0);
+        lv_obj_set_style_text_color(abo_ocupado_, lv_color_hex(0xFFFFFF), 0);
+        lv_obj_set_style_bg_color(abo_ocupado_, lv_color_hex(0x5B4BB7), 0);
+        lv_obj_set_style_bg_opa(abo_ocupado_, LV_OPA_COVER, 0);
+        lv_obj_set_style_radius(abo_ocupado_, 10, 0);
+        lv_obj_set_style_pad_hor(abo_ocupado_, 10, 0);
+        lv_obj_set_style_pad_ver(abo_ocupado_, 2, 0);
+        lv_obj_align(abo_ocupado_, LV_ALIGN_BOTTOM_MID, 0, -16);
+        lv_obj_add_flag(abo_ocupado_, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (ocupado != nullptr && ocupado[0] != '\0') {
+        lv_label_set_text(abo_ocupado_, ocupado);
+        lv_obj_remove_flag(abo_ocupado_, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_add_flag(abo_ocupado_, LV_OBJ_FLAG_HIDDEN);
     }
     if (anillo < 0) {
         lv_obj_add_flag(abo_anillo_, LV_OBJ_FLAG_HIDDEN);

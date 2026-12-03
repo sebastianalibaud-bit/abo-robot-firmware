@@ -715,16 +715,18 @@ void Application::Start() {
             auto chat = cJSON_GetObjectItem(root, "chat");
             auto anillo = cJSON_GetObjectItem(root, "anillo");
             auto color = cJSON_GetObjectItem(root, "color");
+            auto ocupado = cJSON_GetObjectItem(root, "ocupado");
+            std::string ocupado_s = cJSON_IsString(ocupado) ? ocupado->valuestring : "";
             int c = cJSON_IsNumber(correo) ? correo->valueint : 0;
             int h = cJSON_IsNumber(chat) ? chat->valueint : 0;
             int a = cJSON_IsNumber(anillo) ? anillo->valueint : -1;
             uint32_t col = cJSON_IsNumber(color) ? (uint32_t)color->valuedouble : 0x7EE2B2;
-            Schedule([this, c, h, a, col]() {
+            Schedule([this, c, h, a, col, ocupado_s]() {
                 bool antes = abo_correo_ > 0 || abo_chat_ > 0;
                 bool ahora = c > 0 || h > 0;
                 abo_correo_ = c;
                 abo_chat_ = h;
-                Board::GetInstance().GetDisplay()->SetAboEspejo(c, h, a, col);
+                Board::GetInstance().GetDisplay()->SetAboEspejo(c, h, a, col, ocupado_s.c_str());
                 if (antes != ahora && device_state_ == kDeviceStateIdle) {
                     Board::GetInstance().GetLed()->OnStateChanged();
                 }

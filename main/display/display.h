@@ -39,8 +39,8 @@ public:
     virtual void SetAboView(const char* title, const char* body) {}
     virtual void HideAboView() {}
     // Abo: el espejo de la ventana: sobre de correo y globito de Teams con la cantidad, y el anillo alrededor de la
-    // pantalla (anillo en milésimas de lo que falta; -1 = sin anillo)
-    virtual void SetAboEspejo(int correo, int chat, int anillo, uint32_t color) {}
+    // pantalla (anillo en milésimas de lo que falta; -1 = sin anillo), y si está en reunión o en «no molestar»
+    virtual void SetAboEspejo(int correo, int chat, int anillo, uint32_t color, const char* ocupado) {}
     virtual void SetTheme(Theme* theme);
     virtual Theme* GetTheme() { return current_theme_; }
     virtual void UpdateStatusBar(bool update_all = false);
