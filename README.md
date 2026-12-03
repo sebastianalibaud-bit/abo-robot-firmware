@@ -36,12 +36,14 @@ Es un proyecto personal y de juego: se arma de a poco, una idea a la vez.
   | Botón Boot | Qué hace |
   |---|---|
   | Un clic | Hablar con Abo, o callarlo (deja de escuchar de verdad) |
-  | Doble clic, en reposo | Cambia de vista: cara → **Hoy** → **Tareas** → cara |
+  | Doble clic, en reposo | Cambia de vista: cara → **Hoy** → **Tareas** → **Notas** → **Reportes** → cara |
   | Apretado largo | **Atento** (espera «oye Abo») ↔ **mudo** (no escucha nada) |
 
 - **Se ve en qué está.** Un micrófono al lado de Abo: claro (atento), verde (escuchando) o tachado (mudo).
 - **La hora, el día y las tareas.** Arriba el reloj; bajo Abo, lo próximo del día; con doble clic, la agenda de hoy
   y las tareas pendientes.
+- **Notas y reportes.** Las notas de Abo (las fijadas primero) y el estado de sus reportes. Con «oye Abo, actualiza
+  los reportes», Abo teclea en su notebook mientras se actualizan y al terminar abre la vista con cómo quedó cada uno.
 - **Avisos.** Recordatorios, temporizadores y reuniones (10 minutos antes) aparecen en pantalla con sonido y quedan
   ahí hasta apretar el botón.
 - **«Mutéate».** Responde con pitidos de robot en vez de la voz; «vuelve a hablar» se la devuelve.
@@ -69,7 +71,7 @@ suma = (tipo + bytes del largo + bytes de los datos) & 0xFF
 
 | Tipo | Sentido | Contenido |
 |---|---|---|
-| `0x01` | ambos | Texto JSON (los mensajes de XiaoZhi, más `abo_hora`, `abo_panel`, `abo_aviso`, `abo_despertar` y `abo_gesto`) |
+| `0x01` | ambos | Texto JSON (los mensajes de XiaoZhi, más `abo_hora`, `abo_panel`, `abo_aviso`, `abo_despertar`, `abo_gesto` y `abo_vista`) |
 | `0x02` | ambos | Audio Opus de la conversación |
 | `0x03` | robot → PC | Audio de vigilia (reposo atento), solo para reconocer «oye Abo» |
 | `0x10` / `0x11` | robot → PC | Abrir / cerrar la conversación |
@@ -131,4 +133,3 @@ Antes de grabar por primera vez, conviene respaldar la memoria completa (16 MB) 
 - Que la luz pestañee cuando hay un aviso pendiente.
 - Que lo que se personaliza de Abo en el computador (color, brillo, voz o pitidos) llegue solo al robot.
 - Que hable moviendo la cara.
-- Notas, y una vista de reportes con semáforo.

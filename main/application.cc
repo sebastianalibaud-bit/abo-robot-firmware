@@ -305,7 +305,7 @@ void Application::AboCambiarVista() {
             abo_alerta_ = false;
             abo_vista_ = 0;
         } else {
-            abo_vista_ = (abo_vista_ + 1) % 3;
+            abo_vista_ = (abo_vista_ + 1) % 5;
         }
         AboMostrarVista();
     });
@@ -365,6 +365,10 @@ void Application::AboMostrarVista() {
         display->SetAboView("Hoy", abo_hoy_.empty() ? "Nada agendado" : abo_hoy_.c_str());
     } else if (abo_vista_ == 2) {
         display->SetAboView("Tareas", abo_tareas_.empty() ? "Sin tareas pendientes" : abo_tareas_.c_str());
+    } else if (abo_vista_ == 3) {
+        display->SetAboView("Notas", abo_notas_.empty() ? "Sin notas" : abo_notas_.c_str());
+    } else if (abo_vista_ == 4) {
+        display->SetAboView("Reportes", abo_reportes_.empty() ? "Sin reportes" : abo_reportes_.c_str());
     } else {
         display->HideAboView();
         AboCara(AboCaraReposo());
@@ -630,12 +634,18 @@ void Application::Start() {
             auto hoy = cJSON_GetObjectItem(root, "hoy");
             auto tareas = cJSON_GetObjectItem(root, "tareas");
             auto proximo = cJSON_GetObjectItem(root, "proximo");
+            auto notas = cJSON_GetObjectItem(root, "notas");
+            auto reportes = cJSON_GetObjectItem(root, "reportes");
             Schedule([this, hoy_s = std::string(cJSON_IsString(hoy) ? hoy->valuestring : ""),
                       tareas_s = std::string(cJSON_IsString(tareas) ? tareas->valuestring : ""),
-                      proximo_s = std::string(cJSON_IsString(proximo) ? proximo->valuestring : "")]() {
+                      proximo_s = std::string(cJSON_IsString(proximo) ? proximo->valuestring : ""),
+                      notas_s = std::string(cJSON_IsString(notas) ? notas->valuestring : ""),
+                      reportes_s = std::string(cJSON_IsString(reportes) ? reportes->valuestring : "")]() {
                 abo_hoy_ = hoy_s;
                 abo_tareas_ = tareas_s;
                 abo_proximo_ = proximo_s;
+                abo_notas_ = notas_s;
+                abo_reportes_ = reportes_s;
                 if (device_state_ == kDeviceStateIdle && !abo_alerta_) {
                     AboMostrarVista();
                 }
@@ -649,6 +659,21 @@ void Application::Start() {
                           ms = (int64_t)((cJSON_IsNumber(segundos) ? segundos->valuedouble : 3.0) * 1000)]() {
                     abo_gesto_hasta_ = esp_timer_get_time() / 1000 + ms;
                     Board::GetInstance().GetDisplay()->SetEmotion(nombre_s.c_str());
+                });
+            }
+        } else if (strcmp(type->valuestring, "abo_vista") == 0) {
+            // El puente abre una vista (por ejemplo, los reportes cuando terminan de actualizarse)
+            auto vista = cJSON_GetObjectItem(root, "vista");
+            if (cJSON_IsString(vista)) {
+                Schedule([this, vista_s = std::string(vista->valuestring)]() {
+                    const char* nombres[] = {"cara", "hoy", "tareas", "notas", "reportes"};
+                    for (int i = 0; i < 5; i++) {
+                        if (vista_s == nombres[i] && device_state_ == kDeviceStateIdle) {
+                            abo_alerta_ = false;
+                            abo_vista_ = i;
+                            AboMostrarVista();
+                        }
+                    }
                 });
             }
         } else if (strcmp(type->valuestring, "abo_despertar") == 0) {

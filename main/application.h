@@ -79,8 +79,9 @@ private:
     ListeningMode listening_mode_ = kListeningModeAutoStop;
     AecMode aec_mode_ = kAecOff;
     std::string last_error_message_;
-    // Abo: lo que manda el puente para las vistas, y la vista que se ve en reposo (0 cara, 1 hoy, 2 tareas)
-    std::string abo_hoy_, abo_tareas_, abo_proximo_;
+    // Abo: lo que manda el puente para las vistas, y la vista que se ve en reposo
+    // (0 cara, 1 hoy, 2 tareas, 3 notas, 4 reportes)
+    std::string abo_hoy_, abo_tareas_, abo_proximo_, abo_notas_, abo_reportes_;
     int abo_vista_ = 0;
     bool abo_alerta_ = false;
     bool abo_atento_ = true;    // en reposo escucha «oye Abo» (atento) o nada (mudo); se recuerda entre arranques
