@@ -557,6 +557,13 @@ void Application::Start() {
         xEventGroupSetBits(event_group_, MAIN_EVENT_ERROR);
     });
     protocol_->OnIncomingAudio([this](std::unique_ptr<AudioStreamPacket> packet) {
+#if CONFIG_ABO_USB_PROTOCOL
+        // Abo: la alarma de un aviso llega por audio con el robot en reposo
+        if (device_state_ == kDeviceStateIdle && abo_alerta_) {
+            audio_service_.PushPacketToDecodeQueue(std::move(packet));
+            return;
+        }
+#endif
         if (device_state_ == kDeviceStateSpeaking) {
             audio_service_.PushPacketToDecodeQueue(std::move(packet));
         }
@@ -685,9 +692,13 @@ void Application::Start() {
             // Un gesto de Abo por unos segundos (baila, asiente, niega, se marea, teclea…), elegido por el puente
             auto nombre = cJSON_GetObjectItem(root, "nombre");
             auto segundos = cJSON_GetObjectItem(root, "segundos");
+            bool espejo = cJSON_IsTrue(cJSON_GetObjectItem(root, "espejo"));
             if (cJSON_IsString(nombre)) {
-                Schedule([this, nombre_s = std::string(nombre->valuestring),
+                Schedule([this, espejo, nombre_s = std::string(nombre->valuestring),
                           ms = (int64_t)((cJSON_IsNumber(segundos) ? segundos->valuedouble : 3.0) * 1000)]() {
+                    if (espejo && (abo_alerta_ || device_state_ != kDeviceStateIdle)) {
+                        return;     // la cara de la ventana no tapa un aviso ni una conversación del robot
+                    }
                     if (nombre_s.empty() || ms <= 0) {
                         // Termina el gesto (por ejemplo, la ventana dejó la cara que el robot copiaba)
                         abo_gesto_hasta_ = 0;
@@ -752,7 +763,7 @@ void Application::Start() {
                 abo_alerta_ = true;
                 abo_alerta_hasta_ = esp_timer_get_time() / 1000 + 5 * 60 * 1000;
                 display->HideAboView();
-                Alert(titulo_s.c_str(), texto_s.c_str(), emocion_s.c_str(), Lang::Sounds::OGG_VIBRATION);
+                Alert(titulo_s.c_str(), texto_s.c_str(), emocion_s.c_str());     // la alarma la manda el puente
                 Board::GetInstance().GetLed()->OnStateChanged();     // la luz respira hasta que se atienda
             });
 #endif
