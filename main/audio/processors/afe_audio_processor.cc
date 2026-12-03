@@ -54,14 +54,9 @@ void AfeAudioProcessor::Initialize(AudioCodec* codec, int frame_duration_ms, srm
     }
 
     afe_config->agc_init = false;
-#if CONFIG_ABO_USB_PROTOCOL
-    // Abo: el micrófono de este robot llega muy bajo (~-36 dBFS a distancia de escritorio) y el reconocimiento entendía
-    // mal. Control automático de ganancia: lleva la voz a un nivel parejo sin saturar.
-    afe_config->agc_init = true;
-    afe_config->agc_mode = AFE_AGC_MODE_WEBRTC;
-    afe_config->agc_compression_gain_db = 18;
-    afe_config->agc_target_level_dbfs = 3;
-#endif
+    // Abo: sin control automático de ganancia. Con AGC (compresión 18 dB, versiones 30-31) la voz se emparejaba, pero
+    // el reconocimiento del servidor perdía consonantes («cuéntame un chiste» -> «cuenta muy chica»). El micrófono va a
+    // 36 dB (es8311_audio_codec.cc) y el puente amplifica aparte el audio de reposo para «oye Abo».
     afe_config->memory_alloc_mode = AFE_MEMORY_ALLOC_MORE_PSRAM;
 
 #ifdef CONFIG_USE_DEVICE_AEC
