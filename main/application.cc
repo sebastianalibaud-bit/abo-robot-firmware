@@ -381,6 +381,10 @@ void Application::AboAlternarAtento() {
         auto display = Board::GetInstance().GetDisplay();
         display->ShowNotification(abo_atento_ ? "Atento: oye Abo" : "Micrófono apagado", 2500);
         audio_service_.PlaySound(Lang::Sounds::OGG_POPUP);
+        if (protocol_) {    // un solo mute para Abo: el puente cambia también el micrófono de la ventana
+            protocol_->SendAboEvento(abo_atento_ ? "{\"type\":\"abo_atento\",\"atento\":true}"
+                                                 : "{\"type\":\"abo_atento\",\"atento\":false}");
+        }
         if (device_state_ == kDeviceStateIdle) {
             abo_vista_ = 0;
             abo_alerta_ = false;
@@ -709,6 +713,23 @@ void Application::Start() {
                     Board::GetInstance().GetDisplay()->SetEmotion(nombre_s.c_str());
                 });
             }
+        } else if (strcmp(type->valuestring, "abo_atento") == 0) {
+            // El micrófono de la ventana cambió: el robot lo refleja (micrófono claro o tachado), sin sonido
+            bool atento = cJSON_IsTrue(cJSON_GetObjectItem(root, "atento"));
+            Schedule([this, atento]() {
+                if (atento == abo_atento_) {
+                    return;
+                }
+                abo_atento_ = atento;
+                {
+                    Settings settings("abo", true);
+                    settings.SetInt("atento", abo_atento_ ? 1 : 0);
+                }
+                if (device_state_ == kDeviceStateIdle) {
+                    AboCara(AboCaraReposo());
+                    AboAplicarReposo();
+                }
+            });
         } else if (strcmp(type->valuestring, "abo_espejo") == 0) {
             // El espejo de la ventana: correos y Teams sin mirar, y el anillo del temporizador, pomodoro o reunión
             auto correo = cJSON_GetObjectItem(root, "correo");

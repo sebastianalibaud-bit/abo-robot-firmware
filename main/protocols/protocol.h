@@ -75,6 +75,8 @@ public:
     virtual void SendMcpMessage(const std::string& message);
     // Abo: con la conversación cerrada, mandar el audio al oído local del puente (que solo busca «oye Abo»)
     virtual void SetVigilia(bool enabled) {}
+    // Abo: un evento del robot para el puente (JSON), aunque no haya conversación abierta
+    virtual bool SendAboEvento(const std::string& json) { return false; }
 
 protected:
     std::function<void(const cJSON* root)> on_incoming_json_;

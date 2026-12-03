@@ -120,6 +120,10 @@ bool UsbProtocol::SendAudio(std::unique_ptr<AudioStreamPacket> packet) {
     return SendFrame(kFrameAudio, packet->payload.data(), packet->payload.size());
 }
 
+bool UsbProtocol::SendAboEvento(const std::string& json) {
+    return SendFrame(kFrameText, (const uint8_t*)json.data(), json.size());
+}
+
 bool UsbProtocol::SendText(const std::string& text) {
     if (!channel_open_) {
         return false;

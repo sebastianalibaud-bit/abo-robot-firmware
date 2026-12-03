@@ -66,6 +66,7 @@ private:
     void HandleFrame(uint8_t type, const uint8_t* data, size_t len);
     void ParseServerHello(const cJSON* root);
     bool SendText(const std::string& text) override;
+    bool SendAboEvento(const std::string& json) override;
     std::string GetHelloMessage();
 };
 
