@@ -64,6 +64,19 @@ Application::Application() {
         .skip_unhandled_events = true
     };
     esp_timer_create(&clock_timer_args, &clock_timer_handle_);
+#if CONFIG_ABO_USB_PROTOCOL
+    esp_timer_create_args_t latido_args = {
+        .callback = [](void* arg) {
+            Application* app = (Application*)arg;
+            app->Schedule([app]() { app->AboLatidoHabla(); });
+        },
+        .arg = this,
+        .dispatch_method = ESP_TIMER_TASK,
+        .name = "abo_latido",
+        .skip_unhandled_events = true
+    };
+    esp_timer_create(&latido_args, &abo_latido_timer_);
+#endif
 }
 
 Application::~Application() {
@@ -340,6 +353,33 @@ void Application::AboCaraDelEstado() {
     }
 }
 
+void Application::AboLatidoHabla() {
+    // Las emociones que tienen variante «_v» (las 21 que puede mandar el modelo)
+    static const char* const con_latido[] = {
+        "neutral", "happy", "laughing", "funny", "sad", "angry", "crying", "loving", "embarrassed", "surprised",
+        "shocked", "thinking", "winking", "cool", "relaxed", "delicious", "kissy", "confident", "sleepy", "silly",
+        "confused"};
+    if (device_state_ != kDeviceStateSpeaking || AboGestoActivo()) {
+        abo_ojos_altos_ = false;
+        return;
+    }
+    bool tiene = false;
+    for (auto nombre : con_latido) {
+        if (abo_emocion_ == nombre) {
+            tiene = true;
+            break;
+        }
+    }
+    if (!tiene) {
+        return;
+    }
+    bool altos = audio_service_.NivelSalida() > 1200;
+    if (altos != abo_ojos_altos_) {
+        abo_ojos_altos_ = altos;
+        Board::GetInstance().GetDisplay()->SetEmotion((abo_emocion_ + (altos ? "_v" : "")).c_str());
+    }
+}
+
 uint32_t Application::AboColorPendiente() const {
     if (abo_alerta_) {
         return 0x7EE2B2;     // un aviso sin atender: el verde de Abo
@@ -506,6 +546,11 @@ void Application::Start() {
 
     /* Start the clock timer to update the status bar */
     esp_timer_start_periodic(clock_timer_handle_, 1000000);
+#if CONFIG_ABO_USB_PROTOCOL
+    if (abo_latido_timer_ != nullptr) {
+        esp_timer_start_periodic(abo_latido_timer_, 120000);
+    }
+#endif
 
 #if CONFIG_ABO_USB_PROTOCOL
     // Abo: sin red. No se conecta al WiFi ni consulta OTA; solo se aplican los assets ya grabados.
@@ -631,6 +676,8 @@ void Application::Start() {
             if (cJSON_IsString(emotion)) {
                 Schedule([this, display, emotion_str = std::string(emotion->valuestring)]() {
 #if CONFIG_ABO_USB_PROTOCOL
+                    abo_emocion_ = emotion_str;
+                    abo_ojos_altos_ = false;
                     AboCara(emotion_str.c_str());
 #else
                     display->SetEmotion(emotion_str.c_str());
@@ -981,6 +1028,10 @@ void Application::SetDeviceState(DeviceState state) {
     if (state == kDeviceStateConnecting) {
         abo_gesto_hasta_ = 0;     // empieza una conversación: la cara que copiaba de la ventana deja paso
     }
+    if (state == kDeviceStateSpeaking) {
+        abo_emocion_ = "neutral";  // hasta que el modelo mande la suya
+    }
+    abo_ojos_altos_ = false;
     if (state == kDeviceStateIdle) {
         led->OnStateChanged();    // ya sin el aviso: la luz respira solo si queda correo o Teams sin mirar
     }

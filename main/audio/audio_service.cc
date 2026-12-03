@@ -274,6 +274,14 @@ void AudioService::AudioOutputTask() {
             esp_timer_start_periodic(audio_power_timer_, AUDIO_POWER_CHECK_INTERVAL_MS * 1000);
             codec_->EnableOutput(true);
         }
+        if (!task->pcm.empty()) {
+            int64_t suma = 0;
+            for (auto m : task->pcm) {
+                suma += m < 0 ? -m : m;
+            }
+            nivel_salida_ = (int)(suma / (int64_t)task->pcm.size());
+            nivel_salida_t_ = esp_timer_get_time();
+        }
         codec_->OutputData(task->pcm);
 
         /* Update the last output time */

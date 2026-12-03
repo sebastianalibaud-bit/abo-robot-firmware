@@ -92,7 +92,12 @@ private:
     void AboAplicarReposo();
     // Gesto puesto por el puente (abo_gesto): manda sobre las demás caras hasta que vence; luego vuelve la del estado
     int64_t abo_gesto_hasta_ = 0;
-    int abo_correo_ = 0, abo_chat_ = 0;   // espejo de la ventana: correos y mensajes de Teams sin mirar
+    int abo_correo_ = 0, abo_chat_ = 0;
+    // Hablando, los ojos laten con la voz: la emoción del modelo alterna con su variante «_v» (ojos más altos)
+    std::string abo_emocion_ = "neutral";
+    bool abo_ojos_altos_ = false;
+    esp_timer_handle_t abo_latido_timer_ = nullptr;
+    void AboLatidoHabla();   // espejo de la ventana: correos y mensajes de Teams sin mirar
     bool AboGestoActivo() const;
     void AboCara(const char* emocion);      // cambia la cara salvo que haya un gesto en curso
     void AboCaraDelEstado();   // hay un aviso en pantalla: no se tapa hasta que se apriete el botón
