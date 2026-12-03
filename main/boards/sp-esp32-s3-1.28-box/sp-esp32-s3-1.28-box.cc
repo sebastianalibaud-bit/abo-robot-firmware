@@ -106,6 +106,8 @@ private:
     esp_timer_handle_t touchpad_timer_;
     Cst816d* cst816d_ = nullptr;
     bool touch_found_ = false;
+    int touch_int_level_ = -1;
+    std::string touch_scan_;
     PowerSaveTimer* power_save_timer_;
     esp_lcd_panel_handle_t panel_ = nullptr;
 
@@ -285,8 +287,21 @@ public:
         gpio_set_level(TP_PIN_NUM_TP_RST, 0);
         vTaskDelay(pdMS_TO_TICKS(10));
         gpio_set_level(TP_PIN_NUM_TP_RST, 1);
-        vTaskDelay(pdMS_TO_TICKS(80));
-        touch_found_ = i2c_master_probe(i2c_bus_, 0x15, 100) == ESP_OK;
+        gpio_set_direction(TP_PIN_NUM_TP_INT, GPIO_MODE_INPUT);
+        // El CST816 tarda en partir después del reset; se le pregunta varias veces antes de darlo por ausente
+        for (int intento = 0; intento < 10 && !touch_found_; intento++) {
+            vTaskDelay(pdMS_TO_TICKS(100));
+            touch_found_ = i2c_master_probe(i2c_bus_, 0x15, 100) == ESP_OK;
+        }
+        // Diagnóstico: qué direcciones contestan en el bus del táctil y cómo está la línea INT
+        touch_int_level_ = gpio_get_level(TP_PIN_NUM_TP_INT);
+        for (uint8_t dir = 0x08; dir < 0x78; dir++) {
+            if (i2c_master_probe(i2c_bus_, dir, 20) == ESP_OK) {
+                char texto[8];
+                snprintf(texto, sizeof(texto), " 0x%02X", dir);
+                touch_scan_ += texto;
+            }
+        }
         if (touch_found_) {
             InitializeCst816DTouchPad();
             cst816d_->DisableAutoSleep();
@@ -294,9 +309,11 @@ public:
         // El log del arranque no llega al puente (aún no hay protocolo): se repite a los 10 s
         esp_timer_create_args_t aviso_args = {
             .callback = [](void* arg) {
-                ESP_LOGI(TAG, "Touch CST816 %s", *(bool*)arg ? "found and enabled" : "NOT found");
+                auto board = static_cast<Spotpear_ESP32_S3_1_28_BOX*>(arg);
+                ESP_LOGI(TAG, "Touch CST816 %s (INT=%d, I2C bus answers:%s)", board->touch_found_ ? "found and enabled" : "NOT found",
+                         board->touch_int_level_, board->touch_scan_.empty() ? " none" : board->touch_scan_.c_str());
             },
-            .arg = &touch_found_,
+            .arg = this,
             .dispatch_method = ESP_TIMER_TASK,
             .name = "touch_status",
             .skip_unhandled_events = true,
