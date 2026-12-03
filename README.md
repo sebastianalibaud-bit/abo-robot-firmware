@@ -1,33 +1,61 @@
-# Abo robot — firmware
+<p align="center">
+  <img src="docs/abo-logo.png" alt="Abo" width="220">
+</p>
 
-Firmware para que el robot **Spotpear ESP32-S3-LCD-1.28-BOX** sea un cuerpo de **Abo**, un asistente de voz personal
-de escritorio. El robot escucha, Abo piensa y responde, y el robot habla con la voz de Abo y muestra sus gestos en la
-pantalla redonda.
+<h1 align="center">Abo — robot de escritorio</h1>
 
-Está basado en [XiaoZhi ESP32](https://github.com/78/xiaozhi-esp32) **v2.0.3** (licencia MIT, ver `LICENSE`), la misma
-versión que trae el robot de fábrica. Los README originales de XiaoZhi quedaron en
-[README_xiaozhi_en.md](README_xiaozhi_en.md), [README_xiaozhi_zh.md](README_xiaozhi_zh.md) y
-[README_xiaozhi_ja.md](README_xiaozhi_ja.md).
+<p align="center">
+  Un robot pequeño, de pantalla redonda, que le da cuerpo a <b>Abo</b>, mi asistente de voz personal.
+</p>
 
-## Qué cambia respecto de XiaoZhi
+---
 
-**El robot habla por el cable USB, no por WiFi.** El computador donde corre Abo no acepta conexiones entrantes desde la
-red, así que el robot no usa WiFi ni ningún servidor en internet: todo el diálogo viaja por el USB nativo del ESP32-S3
-hasta un puente que corre en el computador.
+## Objetivo
+
+Que Abo, el asistente que vive en mi computador, tenga un cuerpo en el escritorio: que me escuche, me responda con
+su voz y su cara, y me muestre de un vistazo la hora, lo que viene en el día, mis tareas y mis recordatorios.
+
+Es un proyecto personal y de juego: se arma de a poco, una idea a la vez.
+
+<p align="center">
+  <img src="docs/pantallas.png" alt="Pantallas de Abo: atento, escuchando, hablando y la vista de hoy" width="900">
+</p>
+
+## Qué hace
+
+- **Conversa con Abo.** Escucha, Abo piensa y responde con su voz; lo que dice aparece también en la pantalla.
+- **Tiene la cara de Abo.** La misma gotita de su ventana, con su brillo verde y sus gestos (feliz, pensando,
+  sorprendido…). En reposo parpadea.
+- **«Oye Abo».** En reposo atento, basta llamarlo para que empiece a escuchar. La llamada se reconoce en el
+  computador, sin internet.
+- **Un botón para todo** (el robot no tiene pantalla táctil):
+
+  | Botón Boot | Qué hace |
+  |---|---|
+  | Un clic | Hablar con Abo, o callarlo (deja de escuchar de verdad) |
+  | Doble clic, en reposo | Cambia de vista: cara → **Hoy** → **Tareas** → cara |
+  | Apretado largo | **Atento** (espera «oye Abo») ↔ **mudo** (no escucha nada) |
+
+- **Se ve en qué está.** Un micrófono al lado de Abo: claro (atento), verde (escuchando) o tachado (mudo).
+- **La hora, el día y las tareas.** Arriba el reloj; bajo Abo, lo próximo del día; con doble clic, la agenda de hoy
+  y las tareas pendientes.
+- **Avisos.** Recordatorios, temporizadores y reuniones (10 minutos antes) aparecen en pantalla con sonido y quedan
+  ahí hasta apretar el botón.
+- **«Mutéate».** Responde con pitidos de robot en vez de la voz; «vuelve a hablar» se la devuelve.
+- **Luz.** La carcasa se ilumina verde cuando escucha y late entre verde y morado cuando habla.
+
+## Cómo funciona
+
+El robot no usa WiFi ni servidores en internet. Se conecta al computador por el **cable USB**, y un programa
+pequeño en el computador (el *puente*) lo une con Abo:
 
 ```
-robot  --USB (tramas)-->  puente (Python, en el computador)  --WebSocket 127.0.0.1-->  servidor de voz de Abo
+robot  --USB-->  puente (en el computador)  --->  Abo (en el mismo computador)
 ```
 
-| Cambio | Dónde |
-|---|---|
-| Protocolo nuevo por USB-Serial-JTAG, con las mismas tramas que el WebSocket v1 de XiaoZhi | `main/protocols/usb_protocol.cc`, `usb_protocol.h` |
-| Opción `CONFIG_ABO_USB_PROTOCOL`: no inicia el WiFi ni consulta OTA | `main/Kconfig.projbuild`, `main/application.cc`, `main/boards/common/wifi_board.cc` |
-| El botón y el toque en pantalla no abren la configuración WiFi | `main/boards/sp-esp32-s3-1.28-box/sp-esp32-s3-1.28-box.cc` |
-| Configuración de la placa: protocolo USB, consola sin USB y pantalla en español (`es-ES`) | `main/boards/sp-esp32-s3-1.28-box/config.json` |
-| Las caras son la gotita de Abo con su resplandor (`abo_emojis/`, generadas por `abo-robot/cara/generar_caras.py`), sobre el fondo oscuro de su panel y sin ícono de WiFi | `main/boards/sp-esp32-s3-1.28-box/abo_emojis/`, `main/CMakeLists.txt`, `main/display/lcd_display.cc` |
-| Se quitó la dependencia `espressif2022/image_player` (ya no está en el registro y solo la usa otra placa) | `main/idf_component.yml` |
-| Compilación automática solo de esta placa | `.github/workflows/abo-build.yml` |
+- La conversación viaja por el USB nativo del ESP32-S3 con las mismas tramas que XiaoZhi usaría por WebSocket.
+- El puente le manda al robot la hora, la agenda, las tareas y los avisos de Abo.
+- En reposo atento, el audio va solo al puente, que busca «oye Abo» localmente; no se reenvía a Abo.
 
 ### Las tramas por USB
 
@@ -38,31 +66,53 @@ suma = (tipo + bytes del largo + bytes de los datos) & 0xFF
 
 | Tipo | Sentido | Contenido |
 |---|---|---|
-| `0x01` | ambos | Texto JSON (los mismos mensajes del WebSocket de XiaoZhi) |
-| `0x02` | ambos | Audio Opus |
-| `0x10` | robot → PC | Abrir conversación (JSON con `device_id`, `client_id`, `version`) |
-| `0x11` | robot → PC | Cerrar conversación |
-| `0x12` | PC → robot | Conversación abierta |
-| `0x13` | PC → robot | Conversación cerrada |
-| `0x14` | PC → robot | Latido, cada 2 s: el puente está leyendo |
+| `0x01` | ambos | Texto JSON (los mensajes de XiaoZhi, más `abo_hora`, `abo_panel`, `abo_aviso`, `abo_despertar`) |
+| `0x02` | ambos | Audio Opus de la conversación |
+| `0x03` | robot → PC | Audio de vigilia (reposo atento), solo para reconocer «oye Abo» |
+| `0x10` / `0x11` | robot → PC | Abrir / cerrar la conversación |
+| `0x12` / `0x13` | PC → robot | Conversación abierta / cerrada |
+| `0x14` | PC → robot | Latido del puente (cada 2 s) |
 | `0x20` | robot → PC | Línea de log |
 
-## Compilar
+## Hardware
 
-Cada push a `main` compila en GitHub Actions con la imagen `espressif/idf:v5.4.1` y publica `merged-binary.bin` como
-versión (`abo-build-N`), junto con su huella SHA-256. No hace falta instalar ESP-IDF en el computador.
+**Spotpear ESP32-S3-LCD-1.28-BOX** (versión delgada, sin táctil): ESP32-S3 con 16 MB de flash y 8 MB de PSRAM,
+pantalla redonda GC9A01A de 240 × 240, códec ES8311 con dos micrófonos y parlante, un LED RGB y los botones de
+encendido y Boot. Se conecta por el USB-C, que es el USB nativo del chip: Windows lo reconoce sin instalar
+controladores.
 
-Para compilar a mano, con ESP-IDF 5.4:
+## Basado en XiaoZhi
+
+Parte de [XiaoZhi ESP32](https://github.com/78/xiaozhi-esp32) **v2.0.3** (licencia MIT, ver `LICENSE`), la misma
+versión que trae el robot de fábrica. Los README originales quedaron en [README_xiaozhi_en.md](README_xiaozhi_en.md),
+[README_xiaozhi_zh.md](README_xiaozhi_zh.md) y [README_xiaozhi_ja.md](README_xiaozhi_ja.md).
+
+Todo lo propio está detrás de la opción `CONFIG_ABO_USB_PROTOCOL`, activa solo para esta placa:
+
+| Cambio | Dónde |
+|---|---|
+| Protocolo por USB, con audio de vigilia | `main/protocols/usb_protocol.*` |
+| Sin WiFi ni OTA; hora, vistas, avisos y modo atento/mudo | `main/application.*` |
+| Vista a pantalla completa (Hoy, Tareas), tema oscuro, diseño para la pantalla redonda | `main/display/*` |
+| Caras de Abo (21 gestos y 3 estados con micrófono) | `main/boards/sp-esp32-s3-1.28-box/abo_emojis/` |
+| Botón: clic, doble clic y apretado largo; sin táctil ni ahorro de energía | `main/boards/sp-esp32-s3-1.28-box/` |
+| Luz verde al escuchar, latido verde-morado al hablar | `main/led/single_led.*` |
+| Pantalla en español; solo escucha cuando se le pide (sin palabra de activación de fábrica) | `config.json`, `main/audio/` |
+| Compilación automática solo de esta placa | `.github/workflows/abo-build.yml` |
+
+## Compilar y grabar
+
+Cada push a `main` compila en GitHub Actions (`espressif/idf:v5.4.1`) y publica `merged-binary.bin` como versión
+`abo-build-N`, con su huella SHA-256.
+
+Compilar a mano, con ESP-IDF 5.4:
 
 ```bash
 python scripts/release.py sp-esp32-s3-1.28-box --name sp-esp32-s3-1.28-box
 ```
 
-## Grabar
-
-`merged-binary.bin` se graba desde la dirección `0x0`. En modo de grabación el robot se apaga solo a los pocos segundos,
-así que conviene grabar en trozos (el proyecto `abo-robot` trae un script que lo hace y verifica cada trozo). Una sola
-vez, con `esptool`:
+`merged-binary.bin` se graba desde `0x0`. En modo de grabación el robot se apaga solo a los pocos segundos, así que
+conviene grabar en trozos (de 256 KB, por ejemplo) y verificar cada uno. De una vez, con `esptool`:
 
 ```bash
 python -m esptool --chip esp32s3 --port COM3 write-flash 0x0 merged-binary.bin
@@ -70,10 +120,10 @@ python -m esptool --chip esp32s3 --port COM3 write-flash 0x0 merged-binary.bin
 
 Antes de grabar por primera vez, conviene respaldar la memoria completa (16 MB) con `read-flash`.
 
-## Usar
+## Lo que viene
 
-1. Grabar el firmware y conectar el robot al computador por USB.
-2. Correr el puente del proyecto `abo-robot` (`puente/puente_usb.py`), que se conecta al servidor de voz de Abo.
-3. Tocar la pantalla o presionar el botón Boot, y hablar.
-
-Sin el puente, el robot enciende y muestra su cara, pero no puede conversar.
+- Aviso de correo nuevo, con su dibujo.
+- Un anillo alrededor de la pantalla redonda que marque el tiempo que queda de un temporizador o de una reunión.
+- Que la luz pestañee cuando hay un aviso pendiente.
+- Que lo que se personaliza de Abo en el computador (color, brillo, voz o pitidos) llegue solo al robot.
+- Caras animadas al hablar.

@@ -1,7 +1,6 @@
 // Abo: protocolo por el USB nativo del ESP32-S3 (USB-Serial-JTAG), sin red.
 //
-// El robot no puede abrir conexiones hacia el computador de Abo (firewall corporativo), así que todo viaja por el
-// cable. Un puente en el computador (abo-robot/puente/puente_usb.py) recibe estas tramas y las reenvía por WebSocket
+// El robot no usa WiFi: todo viaja por el cable USB, sin abrir puertos en el computador. Un puente en el computador (abo-robot/puente/puente_usb.py) recibe estas tramas y las reenvía por WebSocket
 // al servidor de Abo en 127.0.0.1. Para el resto del firmware es igual que WebsocketProtocol versión 1.
 //
 // Trama (ambos sentidos):  AB BA | tipo (1) | largo (2, little-endian) | datos (largo) | suma (1)
