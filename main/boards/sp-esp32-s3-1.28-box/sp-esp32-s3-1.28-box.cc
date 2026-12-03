@@ -133,7 +133,13 @@ private:
             esp_lcd_panel_disp_on_off(panel_, false); //关闭显示
             esp_deep_sleep_start();
         });
+#if CONFIG_ABO_USB_PROTOCOL
+        // Abo: conectado por USB al computador, sin batería que cuidar. Con el ahorro activo, al minuto apagaba la
+        // pantalla (la hora, la agenda y los avisos dejaban de verse) y a los 290 s cortaba su propia alimentación.
+        power_save_timer_->SetEnabled(false);
+#else
         power_save_timer_->SetEnabled(true);
+#endif
     }
 
     void InitializeCodecI2c() {

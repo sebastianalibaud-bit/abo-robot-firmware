@@ -23,6 +23,10 @@ private:
     int blink_counter_ = 0;
     int blink_interval_ms_ = 0;
     esp_timer_handle_t blink_timer_ = nullptr;
+    bool respira_ = false;          // Abo: latido verde <-> morado mientras habla
+    int64_t respira_t0_ = 0;
+
+    void StartRespira();
 
     void StartBlinkTask(int times, int interval_ms);
     void OnBlinkTimer();
