@@ -35,6 +35,9 @@ public:
     virtual void ShowNotification(const std::string &notification, int duration_ms = 3000);
     virtual void SetEmotion(const char* emotion);
     virtual void SetChatMessage(const char* role, const char* content);
+    // Abo: una vista a pantalla completa (título + texto) sobre la cara, y ocultarla. Sin efecto en otras pantallas.
+    virtual void SetAboView(const char* title, const char* body) {}
+    virtual void HideAboView() {}
     virtual void SetTheme(Theme* theme);
     virtual Theme* GetTheme() { return current_theme_; }
     virtual void UpdateStatusBar(bool update_all = false);

@@ -936,6 +936,54 @@ void LcdDisplay::SetChatMessage(const char* role, const char* content) {
 }
 #endif
 
+void LcdDisplay::SetAboView(const char* title, const char* body) {
+    DisplayLockGuard lock(this);
+    if (content_ == nullptr) {
+        return;
+    }
+    LvglTheme* lvgl_theme = static_cast<LvglTheme*>(current_theme_);
+    auto text_font = lvgl_theme->text_font()->font();
+    if (abo_view_ == nullptr) {
+        // Una capa sobre el contenido (flotante: no entra en el orden de la cara y el texto)
+        abo_view_ = lv_obj_create(content_);
+        lv_obj_add_flag(abo_view_, LV_OBJ_FLAG_FLOATING);
+        lv_obj_set_size(abo_view_, LV_PCT(100), LV_PCT(100));
+        lv_obj_align(abo_view_, LV_ALIGN_TOP_MID, 0, 0);
+        lv_obj_set_style_bg_color(abo_view_, lvgl_theme->chat_background_color(), 0);
+        lv_obj_set_style_bg_opa(abo_view_, LV_OPA_COVER, 0);
+        lv_obj_set_style_border_width(abo_view_, 0, 0);
+        lv_obj_set_style_radius(abo_view_, 0, 0);
+        lv_obj_set_style_pad_all(abo_view_, 0, 0);
+        lv_obj_set_scrollbar_mode(abo_view_, LV_SCROLLBAR_MODE_OFF);
+        lv_obj_remove_flag(abo_view_, LV_OBJ_FLAG_SCROLLABLE);
+
+        abo_view_title_ = lv_label_create(abo_view_);
+        lv_obj_set_style_text_color(abo_view_title_, lv_color_hex(0x7EE2B2), 0);   // el verde del resplandor de Abo
+        lv_obj_set_style_text_font(abo_view_title_, text_font, 0);
+        lv_obj_align(abo_view_title_, LV_ALIGN_TOP_MID, 0, 10);
+
+        abo_view_body_ = lv_label_create(abo_view_);
+        lv_obj_set_style_text_color(abo_view_body_, lvgl_theme->text_color(), 0);
+        lv_obj_set_style_text_font(abo_view_body_, text_font, 0);
+        lv_obj_set_style_text_align(abo_view_body_, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_set_width(abo_view_body_, width_ * 0.72);
+        lv_obj_set_height(abo_view_body_, lv_font_get_line_height(text_font) * 7);
+        lv_label_set_long_mode(abo_view_body_, LV_LABEL_LONG_DOT);
+        lv_obj_align(abo_view_body_, LV_ALIGN_TOP_MID, 0, 10 + lv_font_get_line_height(text_font) + 8);
+    }
+    lv_label_set_text(abo_view_title_, title);
+    lv_label_set_text(abo_view_body_, body);
+    lv_obj_remove_flag(abo_view_, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_move_foreground(abo_view_);
+}
+
+void LcdDisplay::HideAboView() {
+    DisplayLockGuard lock(this);
+    if (abo_view_ != nullptr) {
+        lv_obj_add_flag(abo_view_, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
 void LcdDisplay::SetEmotion(const char* emotion) {
     // Stop any running GIF animation
     if (gif_controller_) {

@@ -274,6 +274,12 @@ private:
 #endif
             app.ToggleChatState();
         });
+#if CONFIG_ABO_USB_PROTOCOL
+        // Abo: doble clic en reposo cambia la vista (cara -> Hoy -> Tareas)
+        boot_button_.OnDoubleClick([]() {
+            Application::GetInstance().AboCambiarVista();
+        });
+#endif
     }
 
 public:

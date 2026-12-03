@@ -14,6 +14,8 @@
 #include "settings.h"
 
 #include <cstring>
+#include <ctime>
+#include <sys/time.h>
 #include <esp_log.h>
 #include <cJSON.h>
 #include <driver/gpio.h>
@@ -294,6 +296,35 @@ void Application::ToggleChatState() {
     }
 }
 
+void Application::AboCambiarVista() {
+    Schedule([this]() {
+        if (device_state_ != kDeviceStateIdle) {
+            return;
+        }
+        if (abo_alerta_) {          // el primer doble clic tras un aviso solo lo quita
+            abo_alerta_ = false;
+            abo_vista_ = 0;
+        } else {
+            abo_vista_ = (abo_vista_ + 1) % 3;
+        }
+        AboMostrarVista();
+    });
+}
+
+void Application::AboMostrarVista() {
+    auto display = Board::GetInstance().GetDisplay();
+    if (abo_vista_ == 1) {
+        display->SetAboView("Hoy", abo_hoy_.empty() ? "Nada agendado" : abo_hoy_.c_str());
+    } else if (abo_vista_ == 2) {
+        display->SetAboView("Tareas", abo_tareas_.empty() ? "Sin tareas pendientes" : abo_tareas_.c_str());
+    } else {
+        display->HideAboView();
+        display->SetEmotion("abo_reposo");
+        display->SetStatus(Lang::Strings::STANDBY);
+        display->SetChatMessage("system", abo_proximo_.c_str());
+    }
+}
+
 void Application::StartListening() {
     if (device_state_ == kDeviceStateActivating) {
         SetDeviceState(kDeviceStateIdle);
@@ -522,6 +553,51 @@ void Application::Start() {
                     ESP_LOGW(TAG, "Unknown system command: %s", command->valuestring);
                 }
             }
+#if CONFIG_ABO_USB_PROTOCOL
+        } else if (strcmp(type->valuestring, "abo_hora") == 0) {
+            // La hora del computador: el robot no tiene red ni reloj propio
+            auto epoch = cJSON_GetObjectItem(root, "epoch");
+            auto tz_min = cJSON_GetObjectItem(root, "tz_min");
+            if (cJSON_IsNumber(epoch)) {
+                if (cJSON_IsNumber(tz_min)) {
+                    int m = tz_min->valueint;           // minutos respecto de UTC (Chile: -180)
+                    char tz[24];
+                    snprintf(tz, sizeof(tz), "ABO%c%d:%02d", m <= 0 ? '+' : '-', abs(m) / 60, abs(m) % 60);
+                    setenv("TZ", tz, 1);
+                    tzset();
+                }
+                struct timeval tv = { .tv_sec = (time_t)epoch->valuedouble, .tv_usec = 0 };
+                settimeofday(&tv, nullptr);
+                has_server_time_ = true;
+            }
+        } else if (strcmp(type->valuestring, "abo_panel") == 0) {
+            auto hoy = cJSON_GetObjectItem(root, "hoy");
+            auto tareas = cJSON_GetObjectItem(root, "tareas");
+            auto proximo = cJSON_GetObjectItem(root, "proximo");
+            Schedule([this, hoy_s = std::string(cJSON_IsString(hoy) ? hoy->valuestring : ""),
+                      tareas_s = std::string(cJSON_IsString(tareas) ? tareas->valuestring : ""),
+                      proximo_s = std::string(cJSON_IsString(proximo) ? proximo->valuestring : "")]() {
+                abo_hoy_ = hoy_s;
+                abo_tareas_ = tareas_s;
+                abo_proximo_ = proximo_s;
+                if (device_state_ == kDeviceStateIdle && !abo_alerta_) {
+                    AboMostrarVista();
+                }
+            });
+        } else if (strcmp(type->valuestring, "abo_aviso") == 0) {
+            auto titulo = cJSON_GetObjectItem(root, "titulo");
+            auto texto = cJSON_GetObjectItem(root, "texto");
+            auto emocion = cJSON_GetObjectItem(root, "emocion");
+            Schedule([this, titulo_s = std::string(cJSON_IsString(titulo) ? titulo->valuestring : "Aviso"),
+                      texto_s = std::string(cJSON_IsString(texto) ? texto->valuestring : ""),
+                      emocion_s = std::string(cJSON_IsString(emocion) ? emocion->valuestring : "surprised")]() {
+                auto display = Board::GetInstance().GetDisplay();
+                abo_vista_ = 0;
+                abo_alerta_ = true;
+                display->HideAboView();
+                Alert(titulo_s.c_str(), texto_s.c_str(), emocion_s.c_str(), Lang::Sounds::OGG_VIBRATION);
+            });
+#endif
         } else if (strcmp(type->valuestring, "alert") == 0) {
             auto status = cJSON_GetObjectItem(root, "status");
             auto message = cJSON_GetObjectItem(root, "message");
@@ -699,11 +775,24 @@ void Application::SetDeviceState(DeviceState state) {
     auto display = board.GetDisplay();
     auto led = board.GetLed();
     led->OnStateChanged();
+#if CONFIG_ABO_USB_PROTOCOL
+    abo_alerta_ = false;
+    if (state != kDeviceStateIdle) {
+        abo_vista_ = 0;
+        display->HideAboView();
+    }
+#endif
     switch (state) {
         case kDeviceStateUnknown:
         case kDeviceStateIdle:
             display->SetStatus(Lang::Strings::STANDBY);
+#if CONFIG_ABO_USB_PROTOCOL
+            // Abo en reposo: micrófono tachado al lado, y debajo la próxima cita del día
+            display->SetEmotion("abo_reposo");
+            AboMostrarVista();
+#else
             display->SetEmotion("neutral");
+#endif
             audio_service_.EnableVoiceProcessing(false);
             audio_service_.EnableWakeWordDetection(true);
             break;
@@ -714,7 +803,11 @@ void Application::SetDeviceState(DeviceState state) {
             break;
         case kDeviceStateListening:
             display->SetStatus(Lang::Strings::LISTENING);
+#if CONFIG_ABO_USB_PROTOCOL
+            display->SetEmotion("abo_escucha");     // micrófono verde: te está escuchando
+#else
             display->SetEmotion("neutral");
+#endif
 
             // Make sure the audio processor is running
             if (!audio_service_.IsAudioProcessorRunning()) {
