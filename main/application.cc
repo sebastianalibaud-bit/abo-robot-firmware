@@ -735,7 +735,7 @@ void Application::Start() {
                 abo_proximo_ = proximo_s;
                 abo_notas_ = notas_s;
                 abo_reportes_ = reportes_s;
-                if (device_state_ == kDeviceStateIdle && !abo_alerta_) {
+                if (device_state_ == kDeviceStateIdle && !abo_alerta_ && abo_texto_hasta_ == 0) {
                     AboMostrarVista();
                 }
             });
@@ -777,6 +777,20 @@ void Application::Start() {
                     AboAplicarReposo();
                 }
             });
+        } else if (strcmp(type->valuestring, "abo_texto") == 0) {
+            // Una línea bajo la cara por unos segundos (el clima, un saludo, «llegó un correo»); después vuelve lo de antes
+            auto texto = cJSON_GetObjectItem(root, "texto");
+            auto segundos = cJSON_GetObjectItem(root, "segundos");
+            if (cJSON_IsString(texto)) {
+                Schedule([this, texto_s = std::string(texto->valuestring),
+                          ms = (int64_t)((cJSON_IsNumber(segundos) ? segundos->valuedouble : 6.0) * 1000)]() {
+                    if (device_state_ != kDeviceStateIdle || abo_alerta_ || abo_vista_ != 0) {
+                        return;     // no tapa una conversación, un aviso ni una vista
+                    }
+                    abo_texto_hasta_ = esp_timer_get_time() / 1000 + ms;
+                    Board::GetInstance().GetDisplay()->SetChatMessage("system", texto_s.c_str());
+                });
+            }
         } else if (strcmp(type->valuestring, "abo_espejo") == 0) {
             // El espejo de la ventana: correos y Teams sin mirar, y el anillo del temporizador, pomodoro o reunión
             auto correo = cJSON_GetObjectItem(root, "correo");
@@ -942,6 +956,12 @@ void Application::MainEventLoop() {
             if (abo_gesto_hasta_ != 0 && !AboGestoActivo()) {
                 abo_gesto_hasta_ = 0;
                 AboCaraDelEstado();
+            }
+            if (abo_texto_hasta_ != 0 && esp_timer_get_time() / 1000 > abo_texto_hasta_) {
+                abo_texto_hasta_ = 0;
+                if (device_state_ == kDeviceStateIdle && !abo_alerta_ && abo_vista_ == 0) {
+                    Board::GetInstance().GetDisplay()->SetChatMessage("system", abo_proximo_.c_str());
+                }
             }
 #endif
         
