@@ -52,6 +52,12 @@ public:
     // Remove a matching message without clearing newer content, when supported.
     virtual void RemoveChatMessage(const char* role, const char* content) {}
     virtual void ClearChatMessages();
+    // Abo: una vista a pantalla completa (título + texto) sobre la cara, y ocultarla. Sin efecto en otras pantallas.
+    virtual void SetAboView(const char* title, const char* body) {}
+    virtual void HideAboView() {}
+    // Abo: el espejo de la ventana: sobre de correo y globito de Teams con la cantidad, y el anillo alrededor de la
+    // pantalla (anillo en milésimas de lo que falta; -1 = sin anillo), y si está en reunión o en «no molestar»
+    virtual void SetAboEspejo(int correo, int chat, int anillo, uint32_t color, const char* ocupado) {}
     virtual void SetTheme(Theme* theme);
     virtual Theme* GetTheme() { return current_theme_; }
     virtual void UpdateStatusBar(bool update_all = false);

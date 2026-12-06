@@ -71,6 +71,10 @@ public:
     virtual void SendStopListening();
     virtual void SendAbortSpeaking(AbortReason reason);
     virtual void SendMcpMessage(const std::string& message);
+    // Abo: con la conversación cerrada, mandar el audio al puente (hoy apagado: la palabra la escucha el chip)
+    virtual void SetVigilia(bool enabled) {}
+    // Abo: un evento del robot para el puente (JSON), aunque no haya conversación abierta
+    virtual bool SendAboEvento(const std::string& json) { return false; }
 
 protected:
     std::function<void(const cJSON* root)> on_incoming_json_;

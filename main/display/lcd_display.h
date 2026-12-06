@@ -29,6 +29,17 @@ protected:
     std::unique_ptr<LvglGif> gif_controller_ = nullptr;
     bool emotion_uses_image_ = false;
     lv_obj_t* emoji_box_ = nullptr;
+    lv_obj_t* abo_view_ = nullptr;          // Abo: vista de Hoy / Tareas / Notas / Reportes
+    lv_obj_t* abo_view_title_ = nullptr;
+    lv_obj_t* abo_view_body_ = nullptr;
+    lv_obj_t* abo_anillo_ = nullptr;        // Abo: espejo de la ventana (anillo, sobre de correo, globito de Teams)
+    lv_obj_t* abo_correo_ = nullptr;
+    lv_obj_t* abo_correo_n_ = nullptr;
+    lv_obj_t* abo_chat_ = nullptr;
+    lv_obj_t* abo_chat_n_ = nullptr;
+    lv_obj_t* abo_ocupado_ = nullptr;       // «En reunión» / «No molestar», abajo
+    static constexpr int kAboArriba = 36;   // Abo: dónde empieza la cara (bajo la barra de estado)
+    static constexpr int kAboCaraAlto = 124;   // alto de las caras (abo-robot/cara/generar_caras.py)
     lv_obj_t* chat_message_label_ = nullptr;
     esp_timer_handle_t preview_timer_ = nullptr;
     std::unique_ptr<LvglImage> preview_image_cached_ = nullptr;
@@ -50,6 +61,9 @@ public:
     virtual void SetChatMessage(const char* role, const char* content) override;
     virtual void RemoveChatMessage(const char* role, const char* content) override;
     virtual void ClearChatMessages() override;
+    virtual void SetAboView(const char* title, const char* body) override;
+    virtual void HideAboView() override;
+    virtual void SetAboEspejo(int correo, int chat, int anillo, uint32_t color, const char* ocupado) override;
     virtual void SetPreviewImage(std::unique_ptr<LvglImage> image) override;
     virtual void SetupUI() override;
     // Add theme switching function

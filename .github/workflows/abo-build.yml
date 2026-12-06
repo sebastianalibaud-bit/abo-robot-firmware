@@ -1,0 +1,58 @@
+# Abo: compila solo la placa del robot (Spotpear ESP32-S3 1.28 BOX) con el protocolo por USB.
+# En main publica abo-build-N (la última queda como «latest»); en la rama xiaozhi-2.6, un prerelease abo26-build-N.
+name: Abo - compilar firmware
+
+on:
+  push:
+    branches: [main, xiaozhi-2.6]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: espressif/idf:release-v6.1
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@v4
+
+      - name: Compilar
+        shell: bash
+        run: |
+          source $IDF_PATH/export.sh
+          set -o pipefail
+          if ! python scripts/build.py spotpear/sp-esp32-s3-1.28-box --name sp-esp32-s3-1.28-box \
+               --language es-ES --wake-word wn9_jarvis_tts 2>&1 | tee build.log; then
+            # Los registros de Actions piden sesión; las anotaciones son públicas: se publican las líneas del error
+            grep -nE "error|Error|ERROR|FAILED|undefined reference|fatal" build.log | grep -v "Werror=" | head -40 \
+              | while IFS= read -r l; do echo "::error::${l:0:900}"; done
+            tail -25 build.log | while IFS= read -r l; do echo "::warning::${l:0:900}"; done
+            exit 1
+          fi
+          grep -E "CONFIG_ABO_USB_PROTOCOL|CONFIG_ESP_CONSOLE_SECONDARY|CONFIG_LANGUAGE_|CONFIG_SR_WN_WN9_JARVIS|CONFIG_SEND_WAKE_WORD_DATA" sdkconfig
+          sha256sum build/merged-binary.bin | tee build/merged-binary.bin.sha256
+
+      - name: Guardar el binario
+        uses: actions/upload-artifact@v4
+        with:
+          name: abo-firmware-${{ github.sha }}
+          path: |
+            build/merged-binary.bin
+            build/merged-binary.bin.sha256
+          if-no-files-found: error
+
+      - name: Publicar como versión
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name == 'main' && 'abo-build' || 'abo26-build' }}-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: Abo - compilación ${{ github.ref_name == 'main' && '' || '2.6 ' }}${{ github.run_number }}
+          body: "Commit ${{ github.sha }} (rama ${{ github.ref_name }}). Grabar merged-binary.bin en 0x0."
+          prerelease: ${{ github.ref_name != 'main' }}
+          make_latest: ${{ github.ref_name == 'main' }}
+          files: |
+            build/merged-binary.bin
+            build/merged-binary.bin.sha256

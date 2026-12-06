@@ -348,6 +348,14 @@ void AudioService::AudioOutputTask() {
             callbacks_.on_playback_progress(task.playback_id, task.media_position_ms);
         }
 
+        if (!task.pcm.empty()) {           // Abo: volumen de lo que suena (el latido de ojos al hablar)
+            int64_t suma = 0;
+            for (auto m : task.pcm) {
+                suma += m < 0 ? -m : m;
+            }
+            nivel_salida_ = (int)(suma / (int64_t)task.pcm.size());
+            nivel_salida_t_ = esp_timer_get_time();
+        }
         codec_->OutputData(task.pcm);
 
         /* Update the last output time */

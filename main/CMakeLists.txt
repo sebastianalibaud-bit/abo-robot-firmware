@@ -33,6 +33,7 @@ set(SOURCES "audio/audio_codec.cc"
             "protocols/text_glyph_payload.cc"
             "protocols/mqtt_protocol.cc"
             "protocols/websocket_protocol.cc"
+            "protocols/usb_protocol.cc"
             "mcp_server.cc"
             "system_info.cc"
             "application.cc"
@@ -876,7 +877,12 @@ elseif(CONFIG_BOARD_TYPE_SPOTPEAR_ESP32_S3_1_28_BOX)
     set(BOARD_DIR "spotpear/sp-esp32-s3-1.28-box")
     set(BUILTIN_TEXT_FONT font_noto_sans_basic_16_4)
     set(BUILTIN_ICON_FONT font_material_symbols_16_4)
-    set(DEFAULT_EMOJI_COLLECTION noto-color-emoji_64)
+    if(CONFIG_ABO_USB_PROTOCOL)
+        # Abo: las caras de Abo (abo-robot/cara/generar_caras.py) en vez de los emojis de Noto
+        set(DEFAULT_EMOJI_COLLECTION "${CMAKE_CURRENT_SOURCE_DIR}/boards/spotpear/sp-esp32-s3-1.28-box/abo_emojis")
+    else()
+        set(DEFAULT_EMOJI_COLLECTION noto-color-emoji_64)
+    endif()
 elseif(CONFIG_BOARD_TYPE_OTTO_ROBOT)
     set(BOARD_DIR "otto-robot")
     set(BUILTIN_TEXT_FONT font_noto_sans_basic_16_4)

@@ -182,6 +182,8 @@ bool AfeAudioEngine::Initialize(AudioCodec* codec, int frame_duration_ms,
         }
     }
     afe_config->agc_init = false;
+    // Abo: sin control automático de ganancia. Con AGC (compresión 18 dB) la voz se emparejaba, pero el reconocimiento
+    // del servidor perdía consonantes («cuéntame un chiste» -> «cuenta muy chica»). El micrófono va a 36 dB.
     afe_config->memory_alloc_mode = AFE_MEMORY_ALLOC_MORE_PSRAM;
 
     ESP_LOGI(TAG, "Before AFE create: free=%u min=%u largest=%u",

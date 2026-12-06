@@ -244,6 +244,9 @@ NetworkInterface* WifiBoard::GetNetwork() {
 }
 
 const char* WifiBoard::GetNetworkStateIcon() {
+#if CONFIG_ABO_USB_PROTOCOL
+    return "";   // Abo: conversa por el cable USB, el WiFi no se usa
+#endif
     auto& wifi = WifiManager::GetInstance();
 
     if (wifi.IsConfigMode()) {
@@ -280,6 +283,11 @@ std::string WifiBoard::GetBoardJson() {
 }
 
 void WifiBoard::SetPowerSaveLevel(PowerSaveLevel level) {
+#if CONFIG_ABO_USB_PROTOCOL
+    // Abo: el WiFi nunca se inicia; no hay ahorro de energía que ajustar.
+    (void)level;
+    return;
+#endif
     WifiPowerSaveLevel wifi_level;
     switch (level) {
         case PowerSaveLevel::LOW_POWER:

@@ -113,6 +113,10 @@ struct DebugStatistics {
 
 class AudioService {
 public:
+    // Abo: volumen medio de lo que está sonando (0 si no suena nada hace más de 150 ms)
+    int NivelSalida() const {
+        return esp_timer_get_time() - nivel_salida_t_.load() > 150000 ? 0 : nivel_salida_.load();
+    }
     AudioService();
     ~AudioService();
 
@@ -211,6 +215,8 @@ private:
     esp_timer_handle_t audio_power_timer_ = nullptr;
     std::chrono::steady_clock::time_point last_input_time_;
     std::chrono::steady_clock::time_point last_output_time_;
+    std::atomic<int> nivel_salida_{0};          // Abo: volumen medio del último trozo que sonó
+    std::atomic<int64_t> nivel_salida_t_{0};
 
     void AudioInputTask();
     void AudioOutputTask();

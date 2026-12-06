@@ -11,6 +11,11 @@
 #include "system_info.h"
 #include "text_glyph_payload.h"
 #include "websocket_protocol.h"
+#if CONFIG_ABO_USB_PROTOCOL
+#include "usb_protocol.h"
+#include <ctime>
+#include <sys/time.h>
+#endif
 
 #include <driver/gpio.h>
 #include <esp_log.h>
@@ -46,6 +51,18 @@ Application::Application() : notify_player_(audio_service_) {
                                                 .name = "clock_timer",
                                                 .skip_unhandled_events = true};
     esp_timer_create(&clock_timer_args, &clock_timer_handle_);
+#if CONFIG_ABO_USB_PROTOCOL
+    esp_timer_create_args_t latido_args = {.callback =
+                                               [](void* arg) {
+                                                   Application* app = (Application*)arg;
+                                                   app->Schedule([app]() { app->AboLatidoHabla(); });
+                                               },
+                                           .arg = this,
+                                           .dispatch_method = ESP_TIMER_TASK,
+                                           .name = "abo_latido",
+                                           .skip_unhandled_events = true};
+    esp_timer_create(&latido_args, &abo_latido_timer_);
+#endif
 }
 
 Application::~Application() {
@@ -185,8 +202,13 @@ void Application::Initialize() {
         }
     });
 
+#if CONFIG_ABO_USB_PROTOCOL
+    // Abo: sin red. No se conecta al WiFi ni consulta OTA: el protocolo es el cable USB hasta el puente.
+    AboIniciarSinRed();
+#else
     // Start network asynchronously
     board.StartNetwork();
+#endif
 
     // Update the status bar immediately to show the network state
     display->UpdateStatusBar(true);
@@ -299,6 +321,21 @@ void Application::Run() {
             clock_ticks_++;
             auto display = Board::GetInstance().GetDisplay();
             display->UpdateStatusBar();
+#if CONFIG_ABO_USB_PROTOCOL
+            if (abo_alerta_ && abo_alerta_hasta_ != 0 && esp_timer_get_time() / 1000 > abo_alerta_hasta_) {
+                AboQuitarAlerta();
+            }
+            if (abo_gesto_hasta_ != 0 && !AboGestoActivo()) {
+                abo_gesto_hasta_ = 0;
+                AboCaraDelEstado();
+            }
+            if (abo_texto_hasta_ != 0 && esp_timer_get_time() / 1000 > abo_texto_hasta_) {
+                abo_texto_hasta_ = 0;
+                if (GetDeviceState() == kDeviceStateIdle && !abo_alerta_ && abo_vista_ == 0) {
+                    display->SetChatMessage("system", abo_proximo_.c_str());
+                }
+            }
+#endif
 
             // Print debug info every 10 seconds
             if (clock_ticks_ % 10 == 0) {
@@ -574,6 +611,9 @@ void Application::InitializeProtocol() {
 
     display->SetStatus(Lang::Strings::LOADING_PROTOCOL);
 
+#if CONFIG_ABO_USB_PROTOCOL
+    protocol_ = std::make_unique<UsbProtocol>();
+#else
     if (ota_->HasMqttConfig()) {
         protocol_ = std::make_unique<MqttProtocol>();
     } else if (ota_->HasWebsocketConfig()) {
@@ -582,6 +622,7 @@ void Application::InitializeProtocol() {
         ESP_LOGW(TAG, "No protocol specified in the OTA config, using MQTT");
         protocol_ = std::make_unique<MqttProtocol>();
     }
+#endif
 
     protocol_->OnConnected([this]() { DismissAlert(); });
 
@@ -591,6 +632,13 @@ void Application::InitializeProtocol() {
     });
 
     protocol_->OnIncomingAudio([this](std::unique_ptr<AudioStreamPacket> packet) {
+#if CONFIG_ABO_USB_PROTOCOL
+        // Abo: la alarma de un aviso llega por audio con el robot en reposo
+        if (GetDeviceState() == kDeviceStateIdle && abo_alerta_) {
+            audio_service_.PushPacketToDecodeQueue(std::move(packet));
+            return;
+        }
+#endif
         if (GetDeviceState() == kDeviceStateSpeaking) {
             audio_service_.PushPacketToDecodeQueue(std::move(packet));
         }
@@ -709,8 +757,15 @@ void Application::InitializeProtocol() {
         } else if (strcmp(type->valuestring, "llm") == 0) {
             auto emotion = cJSON_GetObjectItem(root, "emotion");
             if (cJSON_IsString(emotion)) {
-                Schedule([display, emotion_str = std::string(emotion->valuestring)]() {
+                Schedule([this, display, emotion_str = std::string(emotion->valuestring)]() {
+#if CONFIG_ABO_USB_PROTOCOL
+                    (void)display;
+                    abo_emocion_ = emotion_str;
+                    abo_ojos_altos_ = false;
+                    AboCara(emotion_str.c_str());
+#else
                     display->SetEmotion(emotion_str.c_str());
+#endif
                 });
             }
         } else if (strcmp(type->valuestring, "mcp") == 0) {
@@ -729,6 +784,12 @@ void Application::InitializeProtocol() {
                     ESP_LOGW(TAG, "Unknown system command: %s", command->valuestring);
                 }
             }
+#if CONFIG_ABO_USB_PROTOCOL
+        } else if (strncmp(type->valuestring, "abo_", 4) == 0) {
+            if (!AboMensaje(type->valuestring, root)) {
+                ESP_LOGW(TAG, "Unknown Abo message: %s", type->valuestring);
+            }
+#endif
         } else if (strcmp(type->valuestring, "alert") == 0) {
             auto status = cJSON_GetObjectItem(root, "status");
             auto message = cJSON_GetObjectItem(root, "message");
@@ -817,6 +878,12 @@ void Application::StopListening() { xEventGroupSetBits(event_group_, MAIN_EVENT_
 
 void Application::HandleToggleChatEvent() {
     auto state = GetDeviceState();
+#if CONFIG_ABO_USB_PROTOCOL
+    if (state == kDeviceStateIdle && abo_alerta_) {
+        AboQuitarAlerta();      // un clic con un aviso en pantalla solo lo quita
+        return;
+    }
+#endif
 
     if (state == kDeviceStateNotifying) {
         StopNotification();
@@ -852,6 +919,10 @@ void Application::HandleToggleChatEvent() {
         SetListeningMode(mode);
     } else if (state == kDeviceStateSpeaking) {
         AbortSpeaking(kAbortReasonNone);
+#if CONFIG_ABO_USB_PROTOCOL
+        // Abo: como el clic en la gota de la ventana, un toque termina la conversación y deja de escuchar
+        protocol_->CloseAudioChannel();
+#endif
     } else if (state == kDeviceStateListening) {
         protocol_->CloseAudioChannel();
     }
@@ -1041,6 +1112,20 @@ void Application::HandleStateChangedEvent() {
     auto display = board.GetDisplay();
     auto led = board.GetLed();
     led->OnStateChanged();
+#if CONFIG_ABO_USB_PROTOCOL
+    if (new_state != kDeviceStateIdle) {
+        abo_alerta_ = false;
+        abo_vista_ = 0;
+        display->HideAboView();
+    }
+    if (new_state == kDeviceStateConnecting) {
+        abo_gesto_hasta_ = 0;     // empieza una conversación: la cara que copiaba de la ventana deja paso
+    }
+    if (new_state == kDeviceStateSpeaking) {
+        abo_emocion_ = "neutral";  // hasta que el modelo mande la suya
+    }
+    abo_ojos_altos_ = false;
+#endif
 
     switch (new_state) {
         case kDeviceStateUnknown:
@@ -1048,6 +1133,16 @@ void Application::HandleStateChangedEvent() {
             // Keep a just-raised network error visible. SetDeviceState(idle)
             // queues STATE_CHANGED after Alert(), and the idle handler would
             // otherwise wipe the status, emotion, and chat message.
+#if CONFIG_ABO_USB_PROTOCOL
+            // Abo en reposo: atento (micrófono claro: el chip espera «Jarvis») o mudo (micrófono tachado)
+            if (last_error_message_.empty()) {
+                display->SetStatus(Lang::Strings::STANDBY);
+                AboCara(AboCaraReposo());
+                AboMostrarVista();
+            }
+            AboAplicarReposo();     // decide también si se escucha «Jarvis»
+            led->OnStateChanged();  // ya sin el aviso: la luz respira solo si queda correo o Teams sin mirar
+#else
             if (last_error_message_.empty()) {
                 display->SetStatus(Lang::Strings::STANDBY);
                 display->ClearChatMessages();  // Clear messages first
@@ -1056,6 +1151,7 @@ void Application::HandleStateChangedEvent() {
             }
             audio_service_.EnableVoiceProcessing(false);
             audio_service_.EnableWakeWordDetection(true);
+#endif
             break;
         case kDeviceStateConnecting:
             display->SetStatus(Lang::Strings::CONNECTING);
@@ -1064,7 +1160,14 @@ void Application::HandleStateChangedEvent() {
             break;
         case kDeviceStateListening:
             display->SetStatus(Lang::Strings::LISTENING);
+#if CONFIG_ABO_USB_PROTOCOL
+            AboCara("abo_escucha");     // micrófono verde: te está escuchando
+            if (protocol_) {
+                protocol_->SetVigilia(false);
+            }
+#else
             display->SetEmotion("neutral");
+#endif
 
             // Make sure the audio processor is running
             if (play_popup_on_listening_ || !audio_service_.IsAudioProcessorRunning()) {
@@ -1269,6 +1372,325 @@ void Application::HandleNotificationFinished(uint32_t playback_id, bool success)
              success ? "completed" : "failed");
     StopNotification();
 }
+
+#if CONFIG_ABO_USB_PROTOCOL
+void Application::AboIniciarSinRed() {
+    {
+        Settings settings("abo", false);
+        abo_atento_ = settings.GetInt("atento", 1) != 0;
+    }
+    SetDeviceState(kDeviceStateActivating);
+    InitializeProtocol();
+    has_server_time_ = false;     // la hora la manda el puente (abo_hora)
+    startup_completed_ = true;
+    SetDeviceState(kDeviceStateIdle);
+    if (abo_latido_timer_ != nullptr) {
+        esp_timer_start_periodic(abo_latido_timer_, 120000);
+    }
+    Schedule([this]() {
+        audio_service_.PlaySound(Lang::Sounds::OGG_SUCCESS);    // listo para conversar
+    });
+}
+
+void Application::AboCambiarVista() {
+    Schedule([this]() {
+        if (GetDeviceState() != kDeviceStateIdle) {
+            return;
+        }
+        if (abo_alerta_) {          // el primer doble clic tras un aviso solo lo quita
+            abo_alerta_ = false;
+            abo_vista_ = 0;
+        } else {
+            abo_vista_ = (abo_vista_ + 1) % 5;
+        }
+        AboMostrarVista();
+    });
+}
+
+bool Application::AboGestoActivo() const {
+    return abo_gesto_hasta_ != 0 && esp_timer_get_time() / 1000 < abo_gesto_hasta_;
+}
+
+void Application::AboCara(const char* emocion) {
+    if (!AboGestoActivo()) {
+        Board::GetInstance().GetDisplay()->SetEmotion(emocion);
+    }
+}
+
+void Application::AboCaraDelEstado() {
+    // Al vencer un gesto vuelve la cara que corresponde al estado (en hablando, la próxima emoción del modelo)
+    if (GetDeviceState() == kDeviceStateIdle && !abo_alerta_) {
+        AboCara(AboCaraReposo());
+    } else if (GetDeviceState() == kDeviceStateListening) {
+        AboCara("abo_escucha");
+    } else if (GetDeviceState() == kDeviceStateSpeaking) {
+        AboCara("neutral");
+    }
+}
+
+void Application::AboLatidoHabla() {
+    // Las emociones que tienen variante «_v» (las 21 que puede mandar el modelo)
+    static const char* const con_latido[] = {
+        "neutral", "happy", "laughing", "funny", "sad", "angry", "crying", "loving", "embarrassed", "surprised",
+        "shocked", "thinking", "winking", "cool", "relaxed", "delicious", "kissy", "confident", "sleepy", "silly",
+        "confused"};
+    if (GetDeviceState() != kDeviceStateSpeaking || AboGestoActivo()) {
+        abo_ojos_altos_ = false;
+        return;
+    }
+    bool tiene = false;
+    for (auto nombre : con_latido) {
+        if (abo_emocion_ == nombre) {
+            tiene = true;
+            break;
+        }
+    }
+    if (!tiene) {
+        return;
+    }
+    bool altos = audio_service_.NivelSalida() > 1200;
+    if (altos != abo_ojos_altos_) {
+        abo_ojos_altos_ = altos;
+        Board::GetInstance().GetDisplay()->SetEmotion((abo_emocion_ + (altos ? "_v" : "")).c_str());
+    }
+}
+
+uint32_t Application::AboColorPendiente() const {
+    if (abo_alerta_) {
+        return 0x7EE2B2;     // un aviso sin atender: el verde de Abo
+    }
+    if (abo_correo_ > 0) {
+        return 0x00ADEF;     // correo: celeste, como el sobre
+    }
+    if (abo_chat_ > 0) {
+        return 0x7B68EE;     // Teams: morado, como el globito
+    }
+    return 0;
+}
+
+void Application::AboQuitarAlerta() {
+    abo_alerta_ = false;
+    abo_alerta_hasta_ = 0;
+    Board::GetInstance().GetLed()->OnStateChanged();
+    if (GetDeviceState() == kDeviceStateIdle) {
+        abo_vista_ = 0;
+        AboMostrarVista();
+    }
+}
+
+void Application::AboAplicarReposo() {
+    // Atento: el chip escucha «Jarvis» (WakeNet, sin el PC: el audio no sale del robot). Mudo, en reunión o en «no
+    // molestar»: no escucha nada (el botón siempre sirve para hablarle).
+    if (protocol_) {
+        protocol_->SetVigilia(false);
+    }
+    audio_service_.EnableVoiceProcessing(false);
+    audio_service_.EnableWakeWordDetection(abo_atento_ && !abo_ocupado_);
+}
+
+void Application::AboAlternarAtento() {
+    Schedule([this]() {
+        abo_atento_ = !abo_atento_;
+        {
+            Settings settings("abo", true);
+            settings.SetInt("atento", abo_atento_ ? 1 : 0);
+        }
+        auto display = Board::GetInstance().GetDisplay();
+        display->ShowNotification(abo_atento_ ? "Atento: Jarvis" : "Micrófono apagado", 2500);
+        audio_service_.PlaySound(Lang::Sounds::OGG_POPUP);
+        if (protocol_) {    // un solo mute para Abo: el puente cambia también el micrófono de la ventana
+            protocol_->SendAboEvento(abo_atento_ ? "{\"type\":\"abo_atento\",\"atento\":true}"
+                                                 : "{\"type\":\"abo_atento\",\"atento\":false}");
+        }
+        if (GetDeviceState() == kDeviceStateIdle) {
+            abo_vista_ = 0;
+            abo_alerta_ = false;
+            AboMostrarVista();
+            AboAplicarReposo();
+        }
+    });
+}
+
+void Application::AboMostrarVista() {
+    auto display = Board::GetInstance().GetDisplay();
+    if (abo_vista_ == 1) {
+        display->SetAboView("Hoy", abo_hoy_.empty() ? "Nada agendado" : abo_hoy_.c_str());
+    } else if (abo_vista_ == 2) {
+        display->SetAboView("Tareas", abo_tareas_.empty() ? "Sin tareas pendientes" : abo_tareas_.c_str());
+    } else if (abo_vista_ == 3) {
+        display->SetAboView("Notas", abo_notas_.empty() ? "Sin notas" : abo_notas_.c_str());
+    } else if (abo_vista_ == 4) {
+        display->SetAboView("Reportes", abo_reportes_.empty() ? "Sin reportes" : abo_reportes_.c_str());
+    } else {
+        display->HideAboView();
+        AboCara(AboCaraReposo());
+        display->SetStatus(Lang::Strings::STANDBY);
+        display->SetChatMessage("system", abo_proximo_.c_str());
+    }
+}
+
+bool Application::AboMensaje(const char* tipo, const cJSON* root) {
+    // Los mensajes propios de Abo que manda el puente (abo_hora, abo_panel, abo_gesto, abo_espejo, …)
+    if (strcmp(tipo, "abo_hora") == 0) {
+        // La hora del computador: el robot no tiene red ni reloj propio
+        auto epoch = cJSON_GetObjectItem(root, "epoch");
+        auto tz_min = cJSON_GetObjectItem(root, "tz_min");
+        if (cJSON_IsNumber(epoch)) {
+            if (cJSON_IsNumber(tz_min)) {
+                int m = tz_min->valueint;           // minutos respecto de UTC (Chile: -180)
+                char tz[24];
+                snprintf(tz, sizeof(tz), "ABO%c%d:%02d", m <= 0 ? '+' : '-', abs(m) / 60, abs(m) % 60);
+                setenv("TZ", tz, 1);
+                tzset();
+            }
+            struct timeval tv = { .tv_sec = (time_t)epoch->valuedouble, .tv_usec = 0 };
+            settimeofday(&tv, nullptr);
+            has_server_time_ = true;
+        }
+    } else if (strcmp(tipo, "abo_panel") == 0) {
+        auto hoy = cJSON_GetObjectItem(root, "hoy");
+        auto tareas = cJSON_GetObjectItem(root, "tareas");
+        auto proximo = cJSON_GetObjectItem(root, "proximo");
+        auto notas = cJSON_GetObjectItem(root, "notas");
+        auto reportes = cJSON_GetObjectItem(root, "reportes");
+        Schedule([this, hoy_s = std::string(cJSON_IsString(hoy) ? hoy->valuestring : ""),
+                  tareas_s = std::string(cJSON_IsString(tareas) ? tareas->valuestring : ""),
+                  proximo_s = std::string(cJSON_IsString(proximo) ? proximo->valuestring : ""),
+                  notas_s = std::string(cJSON_IsString(notas) ? notas->valuestring : ""),
+                  reportes_s = std::string(cJSON_IsString(reportes) ? reportes->valuestring : "")]() {
+            abo_hoy_ = hoy_s;
+            abo_tareas_ = tareas_s;
+            abo_proximo_ = proximo_s;
+            abo_notas_ = notas_s;
+            abo_reportes_ = reportes_s;
+            if (GetDeviceState() == kDeviceStateIdle && !abo_alerta_ && abo_texto_hasta_ == 0) {
+                AboMostrarVista();
+            }
+        });
+    } else if (strcmp(tipo, "abo_gesto") == 0) {
+        // Un gesto de Abo por unos segundos (baila, asiente, niega, se marea, teclea…), elegido por el puente
+        auto nombre = cJSON_GetObjectItem(root, "nombre");
+        auto segundos = cJSON_GetObjectItem(root, "segundos");
+        bool espejo = cJSON_IsTrue(cJSON_GetObjectItem(root, "espejo"));
+        if (cJSON_IsString(nombre)) {
+            Schedule([this, espejo, nombre_s = std::string(nombre->valuestring),
+                      ms = (int64_t)((cJSON_IsNumber(segundos) ? segundos->valuedouble : 3.0) * 1000)]() {
+                if (espejo && (abo_alerta_ || GetDeviceState() != kDeviceStateIdle)) {
+                    return;     // la cara de la ventana no tapa un aviso ni una conversación del robot
+                }
+                if (nombre_s.empty() || ms <= 0) {
+                    // Termina el gesto (por ejemplo, la ventana dejó la cara que el robot copiaba)
+                    abo_gesto_hasta_ = 0;
+                    AboCaraDelEstado();
+                    return;
+                }
+                abo_gesto_hasta_ = esp_timer_get_time() / 1000 + ms;
+                Board::GetInstance().GetDisplay()->SetEmotion(nombre_s.c_str());
+            });
+        }
+    } else if (strcmp(tipo, "abo_atento") == 0) {
+        // El micrófono de la ventana cambió: el robot lo refleja (micrófono claro o tachado), sin sonido
+        bool atento = cJSON_IsTrue(cJSON_GetObjectItem(root, "atento"));
+        Schedule([this, atento]() {
+            if (atento == abo_atento_) {
+                return;
+            }
+            abo_atento_ = atento;
+            {
+                Settings settings("abo", true);
+                settings.SetInt("atento", abo_atento_ ? 1 : 0);
+            }
+            if (GetDeviceState() == kDeviceStateIdle) {
+                AboCara(AboCaraReposo());
+                AboAplicarReposo();
+            }
+        });
+    } else if (strcmp(tipo, "abo_texto") == 0) {
+        // Una línea bajo la cara por unos segundos (el clima, un saludo, «llegó un correo»); después vuelve lo de antes
+        auto texto = cJSON_GetObjectItem(root, "texto");
+        auto segundos = cJSON_GetObjectItem(root, "segundos");
+        if (cJSON_IsString(texto)) {
+            Schedule([this, texto_s = std::string(texto->valuestring),
+                      ms = (int64_t)((cJSON_IsNumber(segundos) ? segundos->valuedouble : 6.0) * 1000)]() {
+                if (GetDeviceState() != kDeviceStateIdle || abo_alerta_ || abo_vista_ != 0) {
+                    return;     // no tapa una conversación, un aviso ni una vista
+                }
+                abo_texto_hasta_ = esp_timer_get_time() / 1000 + ms;
+                Board::GetInstance().GetDisplay()->SetChatMessage("system", texto_s.c_str());
+            });
+        }
+    } else if (strcmp(tipo, "abo_espejo") == 0) {
+        // El espejo de la ventana: correos y Teams sin mirar, y el anillo del temporizador, pomodoro o reunión
+        auto correo = cJSON_GetObjectItem(root, "correo");
+        auto chat = cJSON_GetObjectItem(root, "chat");
+        auto anillo = cJSON_GetObjectItem(root, "anillo");
+        auto color = cJSON_GetObjectItem(root, "color");
+        auto ocupado = cJSON_GetObjectItem(root, "ocupado");
+        std::string ocupado_s = cJSON_IsString(ocupado) ? ocupado->valuestring : "";
+        int c = cJSON_IsNumber(correo) ? correo->valueint : 0;
+        int h = cJSON_IsNumber(chat) ? chat->valueint : 0;
+        int a = cJSON_IsNumber(anillo) ? anillo->valueint : -1;
+        uint32_t col = cJSON_IsNumber(color) ? (uint32_t)color->valuedouble : 0x7EE2B2;
+        Schedule([this, c, h, a, col, ocupado_s]() {
+            if (ocupado_s.empty() == abo_ocupado_) {          // cambió: en reunión o «no molestar» no se escucha
+                abo_ocupado_ = !ocupado_s.empty();
+                if (GetDeviceState() == kDeviceStateIdle) {
+                    AboAplicarReposo();
+                }
+            }
+            bool antes = abo_correo_ > 0 || abo_chat_ > 0;
+            bool ahora = c > 0 || h > 0;
+            abo_correo_ = c;
+            abo_chat_ = h;
+            Board::GetInstance().GetDisplay()->SetAboEspejo(c, h, a, col, ocupado_s.c_str());
+            if (antes != ahora && GetDeviceState() == kDeviceStateIdle) {
+                Board::GetInstance().GetLed()->OnStateChanged();
+            }
+        });
+    } else if (strcmp(tipo, "abo_vista") == 0) {
+        // El puente abre una vista (por ejemplo, los reportes cuando terminan de actualizarse)
+        auto vista = cJSON_GetObjectItem(root, "vista");
+        if (cJSON_IsString(vista)) {
+            Schedule([this, vista_s = std::string(vista->valuestring)]() {
+                const char* nombres[] = {"cara", "hoy", "tareas", "notas", "reportes"};
+                for (int i = 0; i < 5; i++) {
+                    if (vista_s == nombres[i] && GetDeviceState() == kDeviceStateIdle) {
+                        abo_alerta_ = false;
+                        abo_vista_ = i;
+                        AboMostrarVista();
+                    }
+                }
+            });
+        }
+    } else if (strcmp(tipo, "abo_despertar") == 0) {
+        // El oído local del puente oyó «oye Abo»: se abre la conversación, como al apretar el botón
+        Schedule([this]() {
+            if (GetDeviceState() == kDeviceStateIdle && abo_atento_) {
+                ToggleChatState();
+            }
+        });
+    } else if (strcmp(tipo, "abo_aviso") == 0) {
+        auto titulo = cJSON_GetObjectItem(root, "titulo");
+        auto texto = cJSON_GetObjectItem(root, "texto");
+        auto emocion = cJSON_GetObjectItem(root, "emocion");
+        Schedule([this, titulo_s = std::string(cJSON_IsString(titulo) ? titulo->valuestring : "Aviso"),
+                  texto_s = std::string(cJSON_IsString(texto) ? texto->valuestring : ""),
+                  emocion_s = std::string(cJSON_IsString(emocion) ? emocion->valuestring : "surprised")]() {
+            auto display = Board::GetInstance().GetDisplay();
+            abo_vista_ = 0;
+            abo_alerta_ = true;
+            abo_alerta_hasta_ = esp_timer_get_time() / 1000 + 5 * 60 * 1000;
+            display->HideAboView();
+            Alert(titulo_s.c_str(), texto_s.c_str(), emocion_s.c_str());     // la alarma la manda el puente
+            Board::GetInstance().GetLed()->OnStateChanged();     // la luz respira hasta que se atienda
+        });
+    } else {
+        return false;
+    }
+    return true;
+}
+
+#endif  // CONFIG_ABO_USB_PROTOCOL
 
 void Application::Schedule(std::function<void()>&& callback) {
     {

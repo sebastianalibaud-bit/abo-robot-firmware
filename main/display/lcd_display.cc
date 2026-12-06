@@ -49,9 +49,16 @@ void LcdDisplay::InitializeLcdThemes() {
 
     // dark theme
     auto dark_theme = new LvglTheme("dark");
+#if CONFIG_ABO_USB_PROTOCOL
+    // Abo: el mismo fondo del panel de la ventana de Abo (COL_PANEL = rgb(24, 27, 31))
+    dark_theme->set_background_color(lv_color_hex(0x181B1F));
+    dark_theme->set_text_color(lv_color_hex(0xECEAE3));
+    dark_theme->set_chat_background_color(lv_color_hex(0x181B1F));
+#else
     dark_theme->set_background_color(lv_color_hex(0x000000));
     dark_theme->set_text_color(lv_color_hex(0xFFFFFF));
     dark_theme->set_chat_background_color(lv_color_hex(0x1F1F1F));
+#endif
     dark_theme->set_user_bubble_color(lv_color_hex(0x00FF00));
     dark_theme->set_assistant_bubble_color(lv_color_hex(0x222222));
     dark_theme->set_system_bubble_color(lv_color_hex(0x000000));
@@ -79,7 +86,11 @@ LcdDisplay::LcdDisplay(esp_lcd_panel_io_handle_t panel_io, esp_lcd_panel_handle_
 
     // Load theme from settings
     Settings settings("display", false);
+#if CONFIG_ABO_USB_PROTOCOL
+    std::string theme_name = settings.GetString("theme", "dark");   // Abo: fondo oscuro, como su ventana
+#else
     std::string theme_name = settings.GetString("theme", "light");
+#endif
     current_theme_ = LvglThemeManager::GetInstance().GetTheme(theme_name);
 
     // Create a timer to hide the preview image
@@ -1096,6 +1107,21 @@ void LcdDisplay::SetupUI() {
     lv_obj_set_style_text_color(low_battery_label_, lv_color_white(), 0);
     lv_obj_center(low_battery_label_);
     lv_obj_add_flag(low_battery_popup_, LV_OBJ_FLAG_HIDDEN);
+
+#if CONFIG_ABO_USB_PROTOCOL
+    // Abo: la pantalla es redonda. La cara va arriba, bajo la barra de estado, y el texto justo debajo, angosto y
+    // con 3 líneas como máximo, para que no se pierda por los bordes curvos de abajo.
+    lv_obj_set_style_pad_top(top_bar_, 10, 0);
+    lv_obj_set_style_pad_top(status_bar_, 10, 0);     // arriba el círculo es muy angosto y el texto se cortaba
+    lv_obj_align(emoji_box_, LV_ALIGN_TOP_MID, 0, kAboArriba);
+    lv_obj_set_style_bg_opa(bottom_bar_, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_pad_all(bottom_bar_, 0, 0);
+    lv_obj_set_size(bottom_bar_, width_ * 0.62, lv_font_get_line_height(text_font) * 3);
+    lv_obj_align(bottom_bar_, LV_ALIGN_TOP_MID, 0, kAboArriba + kAboCaraAlto + 2);
+    lv_obj_set_size(chat_message_label_, width_ * 0.62, lv_font_get_line_height(text_font) * 3);
+    lv_label_set_long_mode(chat_message_label_, LV_LABEL_LONG_DOT);
+    lv_obj_align(chat_message_label_, LV_ALIGN_TOP_MID, 0, 0);
+#endif
 }
 
 void LcdDisplay::SetPreviewImage(std::unique_ptr<LvglImage> image) {
@@ -1163,7 +1189,11 @@ void LcdDisplay::SetChatMessage(const char* role, const char* content) {
     // Re-align bottom_bar_ after text change so it stays anchored to the bottom
     // as its height adapts to the wrapped content.
     if (bottom_bar_ != nullptr) {
+#if CONFIG_ABO_USB_PROTOCOL
+        lv_obj_align(bottom_bar_, LV_ALIGN_TOP_MID, 0, kAboArriba + kAboCaraAlto + 2);
+#else
         lv_obj_align(bottom_bar_, LV_ALIGN_BOTTOM_MID, 0, 0);
+#endif
     }
 #endif
 }
@@ -1193,6 +1223,157 @@ void LcdDisplay::ClearChatMessages() {
     }
 }
 #endif
+
+void LcdDisplay::SetAboView(const char* title, const char* body) {
+    DisplayLockGuard lock(this);
+    if (emoji_box_ == nullptr) {
+        return;
+    }
+    LvglTheme* lvgl_theme = static_cast<LvglTheme*>(current_theme_);
+    auto text_font = lvgl_theme->text_font()->font();
+    if (abo_view_ == nullptr) {
+        // Una capa sobre el contenido (flotante: no entra en el orden de la cara y el texto)
+        abo_view_ = lv_obj_create(lv_screen_active());
+        lv_obj_set_size(abo_view_, width_, height_ - kAboArriba);
+        lv_obj_align(abo_view_, LV_ALIGN_TOP_MID, 0, kAboArriba);
+        lv_obj_set_style_bg_color(abo_view_, lvgl_theme->chat_background_color(), 0);
+        lv_obj_set_style_bg_opa(abo_view_, LV_OPA_COVER, 0);
+        lv_obj_set_style_border_width(abo_view_, 0, 0);
+        lv_obj_set_style_radius(abo_view_, 0, 0);
+        lv_obj_set_style_pad_all(abo_view_, 0, 0);
+        lv_obj_set_scrollbar_mode(abo_view_, LV_SCROLLBAR_MODE_OFF);
+        lv_obj_remove_flag(abo_view_, LV_OBJ_FLAG_SCROLLABLE);
+
+        abo_view_title_ = lv_label_create(abo_view_);
+        lv_obj_set_style_text_color(abo_view_title_, lv_color_hex(0x7EE2B2), 0);   // el verde del resplandor de Abo
+        lv_obj_set_style_text_font(abo_view_title_, text_font, 0);
+        lv_obj_align(abo_view_title_, LV_ALIGN_TOP_MID, 0, 10);
+
+        abo_view_body_ = lv_label_create(abo_view_);
+        lv_obj_set_style_text_color(abo_view_body_, lvgl_theme->text_color(), 0);
+        lv_obj_set_style_text_font(abo_view_body_, text_font, 0);
+        lv_obj_set_style_text_align(abo_view_body_, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_set_width(abo_view_body_, width_ * 0.72);
+        lv_obj_set_height(abo_view_body_, lv_font_get_line_height(text_font) * 7);
+        lv_label_set_long_mode(abo_view_body_, LV_LABEL_LONG_DOT);
+        lv_obj_align(abo_view_body_, LV_ALIGN_TOP_MID, 0, 10 + lv_font_get_line_height(text_font) + 8);
+    }
+    lv_label_set_text(abo_view_title_, title);
+    lv_label_set_text(abo_view_body_, body);
+    lv_obj_remove_flag(abo_view_, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_move_foreground(abo_view_);
+    lv_obj_move_foreground(top_bar_);       // la hora sigue viéndose arriba
+    lv_obj_move_foreground(status_bar_);
+}
+
+void LcdDisplay::SetAboEspejo(int correo, int chat, int anillo, uint32_t color, const char* ocupado) {
+    DisplayLockGuard lock(this);
+    if (current_theme_ == nullptr) {
+        return;
+    }
+    LvglTheme* lvgl_theme = static_cast<LvglTheme*>(current_theme_);
+    auto text_font = lvgl_theme->text_font()->font();
+    lv_obj_t* capa = lv_layer_top();     // sobre todo: la cara, las vistas y los avisos
+    if (abo_anillo_ == nullptr) {
+        // El anillo, pegado al borde de la pantalla redonda: lo que falta del temporizador, pomodoro o reunión
+        abo_anillo_ = lv_arc_create(capa);
+        lv_obj_set_size(abo_anillo_, width_, height_);
+        lv_obj_center(abo_anillo_);
+        lv_arc_set_rotation(abo_anillo_, 270);
+        lv_arc_set_bg_angles(abo_anillo_, 0, 360);
+        lv_arc_set_range(abo_anillo_, 0, 1000);
+        lv_obj_remove_style(abo_anillo_, nullptr, LV_PART_KNOB);
+        lv_obj_remove_flag(abo_anillo_, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_style_pad_all(abo_anillo_, 0, 0);
+        lv_obj_set_style_arc_width(abo_anillo_, 5, LV_PART_MAIN);
+        lv_obj_set_style_arc_width(abo_anillo_, 5, LV_PART_INDICATOR);
+        lv_obj_set_style_arc_color(abo_anillo_, lv_color_hex(0x2A2F36), LV_PART_MAIN);
+        lv_obj_set_style_arc_rounded(abo_anillo_, true, LV_PART_INDICATOR);
+
+        // El sobre de correo: un rectángulo celeste con la solapa en V, y la cantidad al lado
+        abo_correo_ = lv_obj_create(capa);
+        lv_obj_set_size(abo_correo_, 22, 15);
+        lv_obj_set_style_bg_color(abo_correo_, lv_color_hex(0x00ADEF), 0);
+        lv_obj_set_style_bg_opa(abo_correo_, LV_OPA_COVER, 0);
+        lv_obj_set_style_border_width(abo_correo_, 0, 0);
+        lv_obj_set_style_radius(abo_correo_, 2, 0);
+        lv_obj_set_style_pad_all(abo_correo_, 0, 0);
+        lv_obj_remove_flag(abo_correo_, LV_OBJ_FLAG_SCROLLABLE);
+        static lv_point_precise_t solapa[] = {{1, 1}, {11, 8}, {21, 1}};
+        lv_obj_t* v = lv_line_create(abo_correo_);
+        lv_line_set_points(v, solapa, 3);
+        lv_obj_set_style_line_width(v, 2, 0);
+        lv_obj_set_style_line_color(v, lv_color_hex(0x181B1F), 0);
+        lv_obj_align(abo_correo_, LV_ALIGN_TOP_MID, -62, 38);
+        abo_correo_n_ = lv_label_create(capa);
+        lv_obj_set_style_text_font(abo_correo_n_, text_font, 0);
+        lv_obj_set_style_text_color(abo_correo_n_, lv_color_hex(0x00ADEF), 0);
+        lv_obj_align_to(abo_correo_n_, abo_correo_, LV_ALIGN_OUT_RIGHT_MID, 4, 0);
+
+        // Teams: un globito morado con la cantidad adentro, como el círculo de la ventana
+        abo_chat_ = lv_obj_create(capa);
+        lv_obj_set_size(abo_chat_, 24, 24);
+        lv_obj_set_style_bg_color(abo_chat_, lv_color_hex(0x7B68EE), 0);
+        lv_obj_set_style_bg_opa(abo_chat_, LV_OPA_COVER, 0);
+        lv_obj_set_style_border_width(abo_chat_, 0, 0);
+        lv_obj_set_style_radius(abo_chat_, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_pad_all(abo_chat_, 0, 0);
+        lv_obj_remove_flag(abo_chat_, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_align(abo_chat_, LV_ALIGN_TOP_MID, 56, 34);
+        abo_chat_n_ = lv_label_create(abo_chat_);
+        lv_obj_set_style_text_font(abo_chat_n_, text_font, 0);
+        lv_obj_set_style_text_color(abo_chat_n_, lv_color_hex(0xFFFFFF), 0);
+        lv_obj_center(abo_chat_n_);
+
+        // Reunión o «no molestar»: una etiqueta con fondo, abajo al centro (ahí la pantalla redonda aún tiene ancho)
+        abo_ocupado_ = lv_label_create(capa);
+        lv_obj_set_style_text_font(abo_ocupado_, text_font, 0);
+        lv_obj_set_style_text_color(abo_ocupado_, lv_color_hex(0xFFFFFF), 0);
+        lv_obj_set_style_bg_color(abo_ocupado_, lv_color_hex(0x5B4BB7), 0);
+        lv_obj_set_style_bg_opa(abo_ocupado_, LV_OPA_COVER, 0);
+        lv_obj_set_style_radius(abo_ocupado_, 10, 0);
+        lv_obj_set_style_pad_hor(abo_ocupado_, 10, 0);
+        lv_obj_set_style_pad_ver(abo_ocupado_, 2, 0);
+        lv_obj_align(abo_ocupado_, LV_ALIGN_BOTTOM_MID, 0, -16);
+        lv_obj_add_flag(abo_ocupado_, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (ocupado != nullptr && ocupado[0] != '\0') {
+        lv_label_set_text(abo_ocupado_, ocupado);
+        lv_obj_remove_flag(abo_ocupado_, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_add_flag(abo_ocupado_, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (anillo < 0) {
+        lv_obj_add_flag(abo_anillo_, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_set_style_arc_color(abo_anillo_, lv_color_hex(color), LV_PART_INDICATOR);
+        lv_arc_set_value(abo_anillo_, anillo > 1000 ? 1000 : anillo);
+        lv_obj_remove_flag(abo_anillo_, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (correo > 0) {
+        lv_label_set_text_fmt(abo_correo_n_, "%d", correo > 99 ? 99 : correo);
+        lv_obj_align_to(abo_correo_n_, abo_correo_, LV_ALIGN_OUT_RIGHT_MID, 4, 0);
+        lv_obj_remove_flag(abo_correo_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_remove_flag(abo_correo_n_, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_add_flag(abo_correo_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(abo_correo_n_, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (chat > 0) {
+        lv_label_set_text_fmt(abo_chat_n_, "%d", chat > 9 ? 9 : chat);
+        lv_obj_center(abo_chat_n_);
+        lv_obj_remove_flag(abo_chat_, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_add_flag(abo_chat_, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
+void LcdDisplay::HideAboView() {
+    DisplayLockGuard lock(this);
+    if (abo_view_ != nullptr) {
+        lv_obj_add_flag(abo_view_, LV_OBJ_FLAG_HIDDEN);
+    }
+}
 
 bool LcdDisplay::SetEmotion(const char* emotion) {
     if (!setup_ui_called_) {

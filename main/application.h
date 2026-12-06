@@ -110,6 +110,13 @@ public:
      */
     void StopListening();
 
+    // Abo: doble clic en Boot, en reposo: cara -> Hoy -> Tareas -> Notas -> Reportes -> cara
+    void AboCambiarVista();
+    // Abo: Boot apretado largo: atento («Jarvis») <-> mudo; se avisa al puente (un solo mute con la ventana)
+    void AboAlternarAtento();
+    // Abo: color de la luz en reposo si hay algo pendiente (0 = nada)
+    uint32_t AboColorPendiente() const;
+
     void Reboot();
     void WakeWordInvoke(const std::string& wake_word);
     bool UpgradeFirmware(const std::string& url, const std::string& version = "");
@@ -194,6 +201,33 @@ private:
     
     // State change handler called by state machine
     void OnStateChanged(DeviceState old_state, DeviceState new_state);
+
+    // Abo: lo que manda el puente para las vistas, y la vista que se ve en reposo
+    // (0 cara, 1 hoy, 2 tareas, 3 notas, 4 reportes)
+    std::string abo_hoy_, abo_tareas_, abo_proximo_, abo_notas_, abo_reportes_;
+    int abo_vista_ = 0;
+    bool abo_alerta_ = false;
+    int64_t abo_alerta_hasta_ = 0;   // el aviso se va solo a los 5 minutos
+    bool abo_atento_ = true;    // en reposo escucha «Jarvis» (atento) o nada (mudo); se recuerda entre arranques
+    // Gesto puesto por el puente (abo_gesto): manda sobre las demás caras hasta que vence; luego vuelve la del estado
+    int64_t abo_gesto_hasta_ = 0;
+    int abo_correo_ = 0, abo_chat_ = 0;   // espejo de la ventana: correos y mensajes de Teams sin mirar
+    bool abo_ocupado_ = false;      // en reunión o «no molestar» (abo_espejo): no se escucha «Jarvis»
+    int64_t abo_texto_hasta_ = 0;   // una línea bajo la cara (abo_texto: clima, saludo…) hasta entonces
+    // Hablando, los ojos laten con la voz: la emoción del modelo alterna con su variante «_v» (ojos más altos)
+    std::string abo_emocion_ = "neutral";
+    bool abo_ojos_altos_ = false;
+    esp_timer_handle_t abo_latido_timer_ = nullptr;
+    const char* AboCaraReposo() const { return abo_atento_ ? "abo_atento" : "abo_reposo"; }
+    void AboIniciarSinRed();   // arranque por USB: sin WiFi ni OTA
+    void AboQuitarAlerta();
+    void AboAplicarReposo();
+    void AboLatidoHabla();
+    bool AboGestoActivo() const;
+    void AboCara(const char* emocion);      // cambia la cara salvo que haya un gesto en curso
+    void AboCaraDelEstado();   // al vencer un gesto: la cara del estado (un aviso en pantalla no se tapa)
+    void AboMostrarVista();
+    bool AboMensaje(const char* tipo, const cJSON* root);   // los mensajes abo_* del puente; true si era uno
 };
 
 

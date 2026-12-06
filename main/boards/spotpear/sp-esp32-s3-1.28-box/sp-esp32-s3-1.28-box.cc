@@ -171,12 +171,21 @@ private:
             esp_lcd_panel_disp_on_off(panel_, false); //关闭显示
             esp_deep_sleep_start();
         });
+#if CONFIG_ABO_USB_PROTOCOL
+        // Abo: conectado por USB al computador. Con el ahorro activo, al minuto apagaba la pantalla (la hora, la
+        // agenda y los avisos dejaban de verse) y a los 290 s cortaba su propia alimentación.
+        power_save_timer_->SetEnabled(false);
+#else
         power_save_timer_->SetEnabled(true);
+#endif
     }
 
     void InitializePowerManager() {
         power_manager_ = new PowerManager(BATTERY_CHARGING_PIN, ADC_CHANNEL_0);
         power_manager_->OnChargingStatusChanged([this](bool is_charging) {
+#if CONFIG_ABO_USB_PROTOCOL
+            return;     // Abo: el ahorro de energía queda apagado siempre
+#endif
             if (is_charging) {
                 power_save_timer_->SetEnabled(false);
             } else {
@@ -248,10 +257,12 @@ private:
             if (touch_duration < TOUCH_THRESHOLD_MS) {
                 auto& app = Application::GetInstance();
                 // During startup (before connected), pressing touch enters Wi-Fi config mode without reboot
+#if !CONFIG_ABO_USB_PROTOCOL
                 if (app.GetDeviceState() == kDeviceStateStarting) {
                     board->EnterWifiConfigMode();
                     return;
                 }
+#endif
                 app.ToggleChatState();
             }
         }
@@ -372,13 +383,25 @@ private:
     void InitializeButtons() {
         boot_button_.OnClick([this]() {
             auto& app = Application::GetInstance();
+#if !CONFIG_ABO_USB_PROTOCOL
             // During startup (before connected), pressing BOOT button enters Wi-Fi config mode without reboot
             if (app.GetDeviceState() == kDeviceStateStarting) {
                 EnterWifiConfigMode();
                 return;
             }
+#endif
             app.ToggleChatState();
         });
+#if CONFIG_ABO_USB_PROTOCOL
+        // Abo: doble clic en reposo cambia la vista (cara -> Hoy -> Tareas -> Notas -> Reportes)
+        boot_button_.OnDoubleClick([]() {
+            Application::GetInstance().AboCambiarVista();
+        });
+        // Abo: apretado largo: atento («Jarvis») <-> micrófono apagado
+        boot_button_.OnLongPress([]() {
+            Application::GetInstance().AboAlternarAtento();
+        });
+#endif
     }
 
 public:
@@ -473,7 +496,9 @@ public:
         charging = power_manager_->IsCharging();
         discharging = power_manager_->IsDischarging();
         if (discharging != last_discharging) {
+#if !CONFIG_ABO_USB_PROTOCOL
             power_save_timer_->SetEnabled(discharging);
+#endif
             last_discharging = discharging;
         }
         level = power_manager_->GetBatteryLevel();
