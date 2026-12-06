@@ -93,6 +93,7 @@ private:
     // Gesto puesto por el puente (abo_gesto): manda sobre las demás caras hasta que vence; luego vuelve la del estado
     int64_t abo_gesto_hasta_ = 0;
     int abo_correo_ = 0, abo_chat_ = 0;
+    bool abo_ocupado_ = false;      // en reunión o «no molestar» (abo_espejo): no se escucha «Jarvis»
     int64_t abo_texto_hasta_ = 0;   // una línea bajo la cara (abo_texto: clima, saludo…) hasta entonces
     // Hablando, los ojos laten con la voz: la emoción del modelo alterna con su variante «_v» (ojos más altos)
     std::string abo_emocion_ = "neutral";

@@ -6,7 +6,11 @@
             "sdkconfig_append": [
                 "CONFIG_ABO_USB_PROTOCOL=y",
                 "CONFIG_ESP_CONSOLE_SECONDARY_NONE=y",
-                "CONFIG_LANGUAGE_ES_ES=y"
+                "CONFIG_LANGUAGE_ES_ES=y",
+                "CONFIG_USE_AFE_WAKE_WORD=y",
+                "CONFIG_SR_WN_WN9_NIHAOXIAOZHI_TTS=n",
+                "CONFIG_SR_WN_WN9_JARVIS_TTS=y",
+                "CONFIG_SEND_WAKE_WORD_DATA=n"
             ]
         }
     ]

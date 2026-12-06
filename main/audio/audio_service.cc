@@ -461,11 +461,8 @@ std::unique_ptr<AudioStreamPacket> AudioService::PopWakeWordPacket() {
 }
 
 void AudioService::EnableWakeWordDetection(bool enable) {
-#if CONFIG_ABO_USB_PROTOCOL
-    // Abo: el robot solo escucha cuando se le toca (o con Boot). La palabra de activación de fábrica es en chino y
-    // podía despertarlo mientras uno conversa con otra persona.
-    enable = false;
-#endif
+// Abo: la palabra de activación es «Jarvis» (WakeNet, en el chip). Application decide cuándo escuchar: en reposo
+// atento, y no en mudo, en reunión ni en «no molestar» (AboAplicarReposo).
     if (!wake_word_) {
         return;
     }

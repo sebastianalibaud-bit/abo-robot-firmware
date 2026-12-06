@@ -404,11 +404,13 @@ void Application::AboQuitarAlerta() {
 }
 
 void Application::AboAplicarReposo() {
-    // Atento: el micrófono sigue andando y su audio va solo al oído local del puente. Mudo: micrófono apagado.
+    // Atento: el chip escucha «Jarvis» (WakeNet, sin el PC: el audio no sale del robot). Mudo, en reunión o en «no
+    // molestar»: no escucha nada (el botón siempre sirve para hablarle).
     if (protocol_) {
-        protocol_->SetVigilia(abo_atento_);
+        protocol_->SetVigilia(false);
     }
-    audio_service_.EnableVoiceProcessing(abo_atento_);
+    audio_service_.EnableVoiceProcessing(false);
+    audio_service_.EnableWakeWordDetection(abo_atento_ && !abo_ocupado_);
 }
 
 void Application::AboAlternarAtento() {
@@ -804,6 +806,12 @@ void Application::Start() {
             int a = cJSON_IsNumber(anillo) ? anillo->valueint : -1;
             uint32_t col = cJSON_IsNumber(color) ? (uint32_t)color->valuedouble : 0x7EE2B2;
             Schedule([this, c, h, a, col, ocupado_s]() {
+                if (ocupado_s.empty() == abo_ocupado_) {          // cambió: en reunión o «no molestar» no se escucha
+                    abo_ocupado_ = !ocupado_s.empty();
+                    if (device_state_ == kDeviceStateIdle) {
+                        AboAplicarReposo();
+                    }
+                }
                 bool antes = abo_correo_ > 0 || abo_chat_ > 0;
                 bool ahora = c > 0 || h > 0;
                 abo_correo_ = c;
@@ -1068,12 +1076,12 @@ void Application::SetDeviceState(DeviceState state) {
             // Abo en reposo: atento (micrófono gris: solo espera «oye Abo») o mudo (micrófono tachado: no escucha nada)
             AboCara(AboCaraReposo());
             AboMostrarVista();
-            AboAplicarReposo();
+            AboAplicarReposo();     // decide también si se escucha «Jarvis»
 #else
             display->SetEmotion("neutral");
             audio_service_.EnableVoiceProcessing(false);
-#endif
             audio_service_.EnableWakeWordDetection(true);
+#endif
             break;
         case kDeviceStateConnecting:
             display->SetStatus(Lang::Strings::CONNECTING);
