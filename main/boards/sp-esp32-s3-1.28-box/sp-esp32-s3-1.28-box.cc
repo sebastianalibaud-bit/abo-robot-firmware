@@ -117,7 +117,14 @@ private:
             esp_lcd_panel_disp_on_off(panel_, false); //关闭显示
             esp_deep_sleep_start();
         });
+#if CONFIG_ABO_USB_PROTOCOL
+        // Abo: conectado por USB al computador, sin batería que cuidar. Con el ahorro de fábrica, al minuto apagaba la
+        // pantalla y a los 290 s sin uso cortaba su propia alimentación (GPIO 3 + deep sleep): el robot desaparecía del
+        // USB (2026-12-07, 12:00:44 y 13:40:26). Ya estaba desactivado en la rama main (cf37986).
+        power_save_timer_->SetEnabled(false);
+#else
         power_save_timer_->SetEnabled(true);
+#endif
     }
 
     void InitializeCodecI2c() {
