@@ -456,6 +456,10 @@ void AudioService::EnableWakeWordDetection(bool enable) {
     if (!wake_word_) {
         return;
     }
+#if CONFIG_ABO_USB_PROTOCOL
+    // Abo: la palabra de activación la escucha el puente en el computador («oye Abo»), no el chip
+    enable = false;
+#endif
 
     ESP_LOGD(TAG, "%s wake word detection", enable ? "Enabling" : "Disabling");
     if (enable) {

@@ -28,6 +28,7 @@ public:
     enum FrameType : uint8_t {
         kFrameText = 0x01,
         kFrameAudio = 0x02,
+        kFrameVigilia = 0x03,   // audio de reposo (robot -> PC): solo para el oído «oye Abo» del puente
         kFrameOpen = 0x10,
         kFrameClose = 0x11,
         kFrameOpened = 0x12,
@@ -44,6 +45,7 @@ public:
     bool OpenAudioChannel() override;
     void CloseAudioChannel() override;
     bool IsAudioChannelOpened() const override;
+    void SetVigilia(bool enabled) override { vigilia_ = enabled; }
 
     // Envía una trama completa; false si el USB no la aceptó dentro del plazo. wait_ms = 0: no espera el candado.
     bool SendFrame(uint8_t type, const uint8_t* data, size_t len, int wait_ms = 100);
@@ -57,6 +59,7 @@ private:
     TaskHandle_t reader_task_ = nullptr;
     std::atomic<bool> channel_open_{false};
     std::atomic<bool> bridge_alive_{false};
+    std::atomic<bool> vigilia_{false};
 
     void ReaderLoop();
     void HandleFrame(uint8_t type, const uint8_t* data, size_t len);

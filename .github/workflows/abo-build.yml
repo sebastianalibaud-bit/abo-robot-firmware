@@ -1,10 +1,10 @@
-# Abo: compila solo la placa del robot (Spotpear ESP32-S3 1.28 BOX) con el protocolo por USB y publica el binario
-# unificado (merged-binary.bin, se graba en 0x0) como versión del repositorio (abo-build-N, la última queda como «latest»).
+# Abo, base limpia: XiaoZhi 2.0.3 oficial para la Spotpear ESP32-S3 1.28 BOX, con solo tres cambios
+# (protocolo por USB, audio de reposo para «oye Abo» y micrófono a 42 dB). Publica abo-base-N (prerelease).
 name: Abo - compilar firmware
 
 on:
   push:
-    branches: [main]
+    branches: [base-limpia]
   workflow_dispatch:
 
 permissions:
@@ -23,38 +23,24 @@ jobs:
         shell: bash
         run: |
           source $IDF_PATH/export.sh
-<<<<<<< HEAD
-          python scripts/release.py sp-esp32-s3-1.28-box --name sp-esp32-s3-1.28-box
-          grep -E "CONFIG_ABO_USB_PROTOCOL|CONFIG_ESP_CONSOLE_SECONDARY" sdkconfig
-=======
           set -o pipefail
           if ! python scripts/release.py sp-esp32-s3-1.28-box --name sp-esp32-s3-1.28-box 2>&1 | tee build.log; then
-            # Los registros de Actions piden sesión; las anotaciones son públicas: se publican las líneas del error
-            grep -nE "error|Error|ERROR|FAILED|undefined reference|fatal" build.log | grep -v "Werror=" | head -40               | while IFS= read -r l; do echo "::error::${l:0:900}"; done
-            tail -25 build.log | while IFS= read -r l; do echo "::warning::${l:0:900}"; done
+            grep -nE "error|Error|ERROR|FAILED|undefined reference|fatal" build.log | grep -v "Werror=" | head -40 \
+              | while IFS= read -r l; do echo "::error::${l:0:900}"; done
             exit 1
           fi
           grep -E "CONFIG_ABO_USB_PROTOCOL|CONFIG_ESP_CONSOLE_SECONDARY|CONFIG_LANGUAGE_" sdkconfig
->>>>>>> f56f996 (feat(abo): firmware en español (es-ES))
           sha256sum build/merged-binary.bin | tee build/merged-binary.bin.sha256
-
-      - name: Guardar el binario
-        uses: actions/upload-artifact@v4
-        with:
-          name: abo-firmware-${{ github.sha }}
-          path: |
-            build/merged-binary.bin
-            build/merged-binary.bin.sha256
-          if-no-files-found: error
 
       - name: Publicar como versión
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: abo-build-${{ github.run_number }}
+          tag_name: abo-base-${{ github.run_number }}
           target_commitish: ${{ github.sha }}
-          name: Abo - compilación ${{ github.run_number }}
-          body: "Commit ${{ github.sha }}. Grabar merged-binary.bin en 0x0."
-          make_latest: true
+          name: Abo base limpia ${{ github.run_number }}
+          body: "Commit ${{ github.sha }} (rama base-limpia). Grabar merged-binary.bin en 0x0."
+          prerelease: true
+          make_latest: false
           files: |
             build/merged-binary.bin
             build/merged-binary.bin.sha256

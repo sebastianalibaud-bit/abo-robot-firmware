@@ -504,6 +504,13 @@ void Application::Start() {
             if (cJSON_IsObject(payload)) {
                 McpServer::GetInstance().ParseMessage(payload);
             }
+        } else if (strcmp(type->valuestring, "abo_despertar") == 0) {
+            // Abo: el puente oyó «oye Abo»: se abre la conversación, como al apretar el botón
+            Schedule([this]() {
+                if (device_state_ == kDeviceStateIdle) {
+                    ToggleChatState();
+                }
+            });
         } else if (strcmp(type->valuestring, "system") == 0) {
             auto command = cJSON_GetObjectItem(root, "command");
             if (cJSON_IsString(command)) {
@@ -699,8 +706,19 @@ void Application::SetDeviceState(DeviceState state) {
         case kDeviceStateIdle:
             display->SetStatus(Lang::Strings::STANDBY);
             display->SetEmotion("neutral");
+#if CONFIG_ABO_USB_PROTOCOL
+            // Abo: en reposo el micrófono sigue andando y su audio va al puente, que espera «oye Abo»
+            audio_service_.EnableWakeWordDetection(false);
+            if (protocol_) {
+                protocol_->SetVigilia(true);
+                audio_service_.EnableVoiceProcessing(true);
+            } else {
+                audio_service_.EnableVoiceProcessing(false);
+            }
+#else
             audio_service_.EnableVoiceProcessing(false);
             audio_service_.EnableWakeWordDetection(true);
+#endif
             break;
         case kDeviceStateConnecting:
             display->SetStatus(Lang::Strings::CONNECTING);
@@ -711,6 +729,15 @@ void Application::SetDeviceState(DeviceState state) {
             display->SetStatus(Lang::Strings::LISTENING);
             display->SetEmotion("neutral");
 
+#if CONFIG_ABO_USB_PROTOCOL
+            // Abo: venía de reposo con el micrófono andando: igual hay que avisar que empieza a escuchar
+            if (protocol_) {
+                protocol_->SetVigilia(false);
+                if (audio_service_.IsAudioProcessorRunning()) {
+                    protocol_->SendStartListening(listening_mode_);
+                }
+            }
+#endif
             // Make sure the audio processor is running
             if (!audio_service_.IsAudioProcessorRunning()) {
                 // Send the start listening command

@@ -73,6 +73,8 @@ public:
     virtual void SendStopListening();
     virtual void SendAbortSpeaking(AbortReason reason);
     virtual void SendMcpMessage(const std::string& message);
+    // Abo: en reposo, mandar el audio del micrófono al puente (que solo busca «oye Abo»), sin conversación abierta
+    virtual void SetVigilia(bool enabled) {}
 
 protected:
     std::function<void(const cJSON* root)> on_incoming_json_;
