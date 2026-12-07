@@ -1134,13 +1134,13 @@ void Application::HandleStateChangedEvent() {
             // queues STATE_CHANGED after Alert(), and the idle handler would
             // otherwise wipe the status, emotion, and chat message.
 #if CONFIG_ABO_USB_PROTOCOL
-            // Abo en reposo: atento (micrófono claro: el chip espera «Jarvis») o mudo (micrófono tachado)
+            // Abo en reposo: atento (micrófono claro: el chip espera «Alexa») o mudo (micrófono tachado)
             if (last_error_message_.empty()) {
                 display->SetStatus(Lang::Strings::STANDBY);
                 AboCara(AboCaraReposo());
                 AboMostrarVista();
             }
-            AboAplicarReposo();     // decide también si se escucha «Jarvis»
+            AboAplicarReposo();     // decide también si se escucha «Alexa»
             led->OnStateChanged();  // ya sin el aviso: la luz respira solo si queda correo o Teams sin mirar
 #else
             if (last_error_message_.empty()) {
@@ -1479,7 +1479,7 @@ void Application::AboQuitarAlerta() {
 }
 
 void Application::AboAplicarReposo() {
-    // Atento: el chip escucha «Jarvis» (WakeNet, sin el PC: el audio no sale del robot). Mudo, en reunión o en «no
+    // Atento: el chip escucha «Alexa» (WakeNet, sin el PC: el audio no sale del robot). Mudo, en reunión o en «no
     // molestar»: no escucha nada (el botón siempre sirve para hablarle).
     if (protocol_) {
         protocol_->SetVigilia(false);
@@ -1496,7 +1496,7 @@ void Application::AboAlternarAtento() {
             settings.SetInt("atento", abo_atento_ ? 1 : 0);
         }
         auto display = Board::GetInstance().GetDisplay();
-        display->ShowNotification(abo_atento_ ? "Atento: Jarvis" : "Micrófono apagado", 2500);
+        display->ShowNotification(abo_atento_ ? "Atento: Alexa" : "Micrófono apagado", 2500);
         audio_service_.PlaySound(Lang::Sounds::OGG_POPUP);
         if (protocol_) {    // un solo mute para Abo: el puente cambia también el micrófono de la ventana
             protocol_->SendAboEvento(abo_atento_ ? "{\"type\":\"abo_atento\",\"atento\":true}"

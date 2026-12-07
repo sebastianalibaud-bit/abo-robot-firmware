@@ -33,7 +33,7 @@ Es un proyecto personal y de juego: se arma de a poco, una idea a la vez.
   su antifaz de noche.
 - **Vive solo.** Si le pides que baile, baila; si completas una tarea, se enorgullece; si pasa mucho rato sin que le
   hables, bosteza.
-- **«Jarvis».** En reposo atento, basta decir «Jarvis» para que empiece a escuchar, con un pitido. La palabra la
+- **«Alexa».** En reposo atento, basta decir «Alexa» y esperar el pitido para que empiece a escuchar. La palabra la
   reconoce el propio chip con WakeNet de Espressif: el audio no sale del robot hasta que se le llama.
 - **Un botón para todo** (el robot no tiene pantalla táctil):
 
@@ -41,12 +41,12 @@ Es un proyecto personal y de juego: se arma de a poco, una idea a la vez.
   |---|---|
   | Un clic | Hablar con Abo, o callarlo (deja de escuchar de verdad) |
   | Doble clic, en reposo | Cambia de vista: cara → **Hoy** → **Tareas** → **Notas** → **Reportes** → cara |
-  | Apretado largo | **Atento** (espera «Jarvis») ↔ **mudo** (no escucha nada) |
+  | Apretado largo | **Atento** (espera «Alexa») ↔ **mudo** (no escucha nada) |
 
 - **Se ve en qué está.** Un micrófono al lado de Abo: claro (atento), verde (escuchando) o tachado (mudo).
 - **La hora, el día y las tareas.** Arriba el reloj; bajo Abo, lo próximo del día; con doble clic, la agenda de hoy
   y las tareas pendientes.
-- **Notas y reportes.** Las notas de Abo (las fijadas primero) y el estado de sus reportes. Con «Jarvis… actualiza
+- **Notas y reportes.** Las notas de Abo (las fijadas primero) y el estado de sus reportes. Con «Alexa… actualiza
   los reportes», Abo teclea en su notebook mientras se actualizan y al terminar abre la vista con cómo quedó cada uno.
 - **Avisos.** Recordatorios, temporizadores y reuniones (10 minutos antes) aparecen en pantalla con su alarma, que
   suena en el robot. Un clic los quita; si no, se van solos a los 5 minutos.
@@ -68,7 +68,7 @@ robot  --USB-->  puente (en el computador)  --->  Abo (en el mismo computador)
 
 - La conversación viaja por el USB nativo del ESP32-S3 con las mismas tramas que XiaoZhi usaría por WebSocket.
 - El puente le manda al robot la hora, la agenda, las tareas y los avisos de Abo.
-- En reposo atento, el robot escucha «Jarvis» por su cuenta; recién al oírla abre la conversación y manda la voz.
+- En reposo atento, el robot escucha «Alexa» por su cuenta; recién al oírla abre la conversación y manda la voz.
 
 ### Las tramas por USB
 
@@ -112,7 +112,7 @@ Todo lo propio está detrás de la opción `CONFIG_ABO_USB_PROTOCOL`, activa sol
 | Botón: clic, doble clic y apretado largo; sin táctil ni ahorro de energía | `main/boards/spotpear/sp-esp32-s3-1.28-box/` |
 | Espejo: sobre de correo, globito de Teams y anillo de tiempo (`abo_espejo`) | `main/display/lcd_display.*` |
 | Luz verde al escuchar, latido verde-morado al hablar, respiro lento si hay algo pendiente | `main/led/single_led.*` |
-| Pantalla en español; palabra de activación «Jarvis» en el chip; micrófono a 36 dB | `config.json`, `main/audio/` |
+| Pantalla en español; palabra de activación «Alexa» en el chip; micrófono a 36 dB | `config.json`, `main/audio/` |
 | Compilación automática solo de esta placa | `.github/workflows/abo-build.yml` |
 
 ## Compilar y grabar
@@ -123,7 +123,7 @@ versión `abo-build-N`, con su huella SHA-256.
 Compilar a mano, con ESP-IDF 6.1:
 
 ```bash
-python scripts/build.py spotpear/sp-esp32-s3-1.28-box --language es-ES --wake-word wn9_jarvis_tts
+python scripts/build.py spotpear/sp-esp32-s3-1.28-box --language es-ES --wake-word wn9_alexa
 ```
 
 `merged-binary.bin` se graba desde `0x0`. En modo de grabación el robot se apaga solo a los pocos segundos, así que
