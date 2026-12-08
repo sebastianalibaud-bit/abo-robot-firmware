@@ -976,8 +976,10 @@ void LcdDisplay::SetAboAnillo(int milesimas, uint32_t color) {
 //   l línea    {"k":"l","p":[x1,y1,x2,y2,…],"w":grosor,"c":color}
 //   a arco     {"k":"a","x","y","r":radio,"w":grosor,"v":0-1000,"c":color,"bg":color del riel,"ini":grados,"lar":grados}
 //   b barra    {"k":"b","x","y","w","h","v":0-1000,"c":color,"bg":color,"br":1 con brillo que la recorre}
-//   i imagen   {"k":"i","x","y","n":"abo_mini","n2":"abo_mini_c" (pestañea con esta),"o":opacidad}
-// Comunes: "oc":1 oculta la pieza; "an":"flota|late|gira|entra" la anima.
+//   i imagen   {"k":"i","x","y","n":"abo_mini","n2":"abo_mini_c" (pestañea con esta),"o":opacidad,"z":escala (256 = 1)}
+// Comunes: "oc":1 oculta la pieza; "an" la anima: flota, late, gira (arcos), entra, asoma, salta, tiembla y, solo
+// imágenes, baila, respira y crece. "ag": un número; cada vez que cambia, la pieza corta lo que hacía y repite "an"
+// (así el computador le pide un gesto a una pieza que ya está en pantalla).
 namespace {
 int AboNum(const cJSON* o, const char* clave, int defecto) {
     auto v = cJSON_GetObjectItem(o, clave);
@@ -1036,10 +1038,58 @@ void AboAnimar(lv_obj_t* obj, const char* cual, char tipo) {
         lv_anim_set_values(&a, 30, 0);
         lv_anim_set_duration(&a, 380);
         lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+    } else if (strcmp(cual, "asoma") == 0) {            // sube desde abajo y se pasa un poco antes de quedar
+        lv_anim_set_exec_cb(&a, [](void* o, int32_t v) { lv_obj_set_style_translate_y(static_cast<lv_obj_t*>(o), v, 0); });
+        lv_anim_set_values(&a, 46, 0);
+        lv_anim_set_duration(&a, 520);
+        lv_anim_set_path_cb(&a, lv_anim_path_overshoot);
+    } else if (strcmp(cual, "salta") == 0) {            // dos saltitos
+        lv_anim_set_exec_cb(&a, [](void* o, int32_t v) { lv_obj_set_style_translate_y(static_cast<lv_obj_t*>(o), v, 0); });
+        lv_anim_set_values(&a, 0, -16);
+        lv_anim_set_duration(&a, 210);
+        lv_anim_set_playback_duration(&a, 250);
+        lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+        lv_anim_set_repeat_count(&a, 2);
+    } else if (strcmp(cual, "tiembla") == 0) {          // un temblor corto, de lado a lado
+        lv_anim_set_exec_cb(&a, [](void* o, int32_t v) { lv_obj_set_style_translate_x(static_cast<lv_obj_t*>(o), v, 0); });
+        lv_anim_set_values(&a, 0, 5);
+        lv_anim_set_duration(&a, 55);
+        lv_anim_set_playback_duration(&a, 55);
+        lv_anim_set_repeat_count(&a, 8);
+    } else if (strcmp(cual, "baila") == 0 && tipo == 'i') {     // se mece de un lado a otro
+        lv_anim_set_exec_cb(&a, [](void* o, int32_t v) { lv_image_set_rotation(static_cast<lv_obj_t*>(o), v); });
+        lv_anim_set_values(&a, -90, 90);
+        lv_anim_set_duration(&a, 380);
+        lv_anim_set_playback_duration(&a, 380);
+        lv_anim_set_path_cb(&a, lv_anim_path_ease_in_out);
+        lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
+    } else if (strcmp(cual, "respira") == 0 && tipo == 'i') {   // se infla apenas, lento: dormida
+        lv_anim_set_exec_cb(&a, [](void* o, int32_t v) { lv_image_set_scale(static_cast<lv_obj_t*>(o), v); });
+        lv_anim_set_values(&a, 256, 274);
+        lv_anim_set_duration(&a, 1900);
+        lv_anim_set_playback_duration(&a, 1900);
+        lv_anim_set_path_cb(&a, lv_anim_path_ease_in_out);
+        lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
+    } else if (strcmp(cual, "crece") == 0 && tipo == 'i') {     // aparece creciendo y se pasa un poco
+        lv_anim_set_exec_cb(&a, [](void* o, int32_t v) { lv_image_set_scale(static_cast<lv_obj_t*>(o), v); });
+        lv_anim_set_values(&a, 90, 256);
+        lv_anim_set_duration(&a, 460);
+        lv_anim_set_path_cb(&a, lv_anim_path_overshoot);
     } else {
         return;
     }
     lv_anim_start(&a);
+}
+// Corta lo que la pieza estuviera haciendo y la deja en su sitio, lista para otro gesto.
+void AboDetener(lv_obj_t* obj, char tipo, int opacidad, int escala) {
+    lv_anim_delete(obj, nullptr);
+    lv_obj_set_style_translate_x(obj, 0, 0);
+    lv_obj_set_style_translate_y(obj, 0, 0);
+    lv_obj_set_style_opa(obj, (lv_opa_t)opacidad, 0);
+    if (tipo == 'i') {
+        lv_image_set_rotation(obj, 0);
+        lv_image_set_scale(obj, escala);
+    }
 }
 }  // namespace
 
@@ -1116,10 +1166,18 @@ void LcdDisplay::AboActualizarPieza(AboPieza& p, const void* pieza_v, bool nueva
             const char* nombre = AboTxt(e, "n", "");
             int huella = 0;
             for (const char* c = nombre; *c; c++) huella = huella * 31 + *c;
-            if (!nueva && huella != p.valor && AboTxt(e, "n2", "")[0] == 0) {
+            if (!nueva && huella != p.valor) {
                 auto caras = static_cast<LvglTheme*>(current_theme_)->emoji_collection();
                 auto imagen = caras != nullptr ? caras->GetEmojiImage(nombre) : nullptr;
-                if (imagen != nullptr) lv_image_set_src(p.obj, imagen->image_dsc());
+                if (imagen != nullptr) {
+                    if (p.par != nullptr) {      // la que pestañea: cambia la cara y con qué cierra los ojos
+                        auto cerrada = caras->GetEmojiImage(AboTxt(e, "n2", ""));
+                        p.par->abierta = imagen->image_dsc();
+                        p.par->cerrada = cerrada != nullptr ? cerrada->image_dsc() : imagen->image_dsc();
+                        p.par->cerrado = false;
+                    }
+                    lv_image_set_src(p.obj, imagen->image_dsc());
+                }
             }
             p.valor = huella;
             lv_obj_set_style_opa(p.obj, (lv_opa_t)AboNum(e, "o", 255), 0);
@@ -1134,7 +1192,7 @@ void LcdDisplay::AboActualizarPieza(AboPieza& p, const void* pieza_v, bool nueva
 void LcdDisplay::AboCrearPieza(const void* pieza_v) {
     auto e = static_cast<const cJSON*>(pieza_v);
     const char* k = AboTxt(e, "k", "");
-    AboPieza p = { k[0], nullptr, 0 };
+    AboPieza p = { k[0], nullptr, 0, AboNum(e, "ag", 0), nullptr };
     auto normal = static_cast<LvglTheme*>(current_theme_)->text_font()->font();
     switch (p.tipo) {
         case 't': {
@@ -1228,9 +1286,11 @@ void LcdDisplay::AboCrearPieza(const void* pieza_v) {
             if (abierta == nullptr) return;
             p.obj = lv_image_create(abo_panel_);
             lv_image_set_src(p.obj, abierta->image_dsc());
+            lv_image_set_scale(p.obj, AboNum(e, "z", 256));
             auto cerrada = caras->GetEmojiImage(AboTxt(e, "n2", ""));
             if (cerrada != nullptr) {        // pestañea: cada tanto muestra la otra imagen un instante
                 auto par = std::make_unique<AboParpadeo>(AboParpadeo{ p.obj, abierta->image_dsc(), cerrada->image_dsc(), false });
+                p.par = par.get();
                 lv_anim_t a;
                 lv_anim_init(&a);
                 lv_anim_set_var(&a, par.get());
@@ -1288,7 +1348,16 @@ void LcdDisplay::SetAboPantalla(const char* json) {
     }
     if (misma) {
         for (int i = 0; i < n; i++) {
-            AboActualizarPieza(abo_piezas_[i], cJSON_GetArrayItem(piezas, i), false);
+            auto e = cJSON_GetArrayItem(piezas, i);
+            auto& p = abo_piezas_[i];
+            AboActualizarPieza(p, e, false);
+            int ag = AboNum(e, "ag", 0);
+            if (ag != p.gesto) {             // cambió "ag": corta lo que hacía y hace el gesto que viene en "an"
+                p.gesto = ag;
+                AboDetener(p.obj, p.tipo, p.tipo == 'i' ? AboNum(e, "o", 255) : 255, AboNum(e, "z", 256));
+                const char* an = AboTxt(e, "an", "");
+                if (an[0] != 0) AboAnimar(p.obj, an, p.tipo);
+            }
         }
     } else {
         for (auto& par : abo_parpadeos_) lv_anim_delete(par.get(), nullptr);

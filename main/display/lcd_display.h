@@ -31,8 +31,9 @@ protected:
     lv_obj_t* emoji_image_ = nullptr;
     lv_obj_t* abo_anillo_ = nullptr;        // Abo: el anillo del temporizador
     // Abo: la pantalla descrita desde el computador (ver SetAboPantalla)
-    struct AboPieza { char tipo; lv_obj_t* obj; int valor; };
     struct AboParpadeo { lv_obj_t* obj; const void* abierta; const void* cerrada; bool cerrado; };
+    // valor: lo último mostrado (barra, arco, o la huella de la imagen); gesto: el último "ag" animado
+    struct AboPieza { char tipo; lv_obj_t* obj; int valor; int gesto; AboParpadeo* par; };
     lv_obj_t* abo_panel_ = nullptr;
     std::string abo_panel_id_;
     std::vector<AboPieza> abo_piezas_;
