@@ -14,6 +14,9 @@
 #include "settings.h"
 
 #include <cstring>
+#include <cstdlib>
+#include <ctime>
+#include <sys/time.h>
 #include <esp_log.h>
 #include <cJSON.h>
 #include <driver/gpio.h>
@@ -522,6 +525,32 @@ void Application::Start() {
             if (cJSON_IsObject(payload)) {
                 McpServer::GetInstance().ParseMessage(payload);
             }
+        } else if (strcmp(type->valuestring, "abo_hora") == 0) {
+            // Abo: la hora del computador. El robot no tiene red ni reloj propio; con la hora puesta, la barra de
+            // arriba la muestra sola en reposo.
+            auto epoch = cJSON_GetObjectItem(root, "epoch");
+            auto tz_min = cJSON_GetObjectItem(root, "tz_min");
+            if (cJSON_IsNumber(epoch)) {
+                if (cJSON_IsNumber(tz_min)) {
+                    int m = tz_min->valueint;           // minutos respecto de UTC (Chile: -180 o -240)
+                    char tz[24];
+                    snprintf(tz, sizeof(tz), "ABO%c%d:%02d", m <= 0 ? '+' : '-', abs(m) / 60, abs(m) % 60);
+                    setenv("TZ", tz, 1);
+                    tzset();
+                }
+                struct timeval tv = { .tv_sec = (time_t)epoch->valuedouble, .tv_usec = 0 };
+                settimeofday(&tv, nullptr);
+                has_server_time_ = true;
+            }
+        } else if (strcmp(type->valuestring, "abo_anillo") == 0) {
+            // Abo: el anillo del temporizador (milésimas de lo que falta; -1 lo quita)
+            auto falta = cJSON_GetObjectItem(root, "falta");
+            auto color = cJSON_GetObjectItem(root, "color");
+            int f = cJSON_IsNumber(falta) ? falta->valueint : -1;
+            uint32_t c = cJSON_IsNumber(color) ? (uint32_t)color->valuedouble : 0x7EE2B2;
+            Schedule([display, f, c]() {
+                display->SetAboAnillo(f, c);
+            });
         } else if (strcmp(type->valuestring, "abo_despertar") == 0) {
             // Abo: el puente oyó «oye Abo»: se abre la conversación, como al apretar el botón
             Schedule([this]() {

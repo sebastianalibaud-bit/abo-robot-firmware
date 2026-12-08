@@ -936,6 +936,35 @@ void LcdDisplay::SetChatMessage(const char* role, const char* content) {
 }
 #endif
 
+void LcdDisplay::SetAboAnillo(int milesimas, uint32_t color) {
+    DisplayLockGuard lock(this);
+    if (milesimas < 0) {
+        if (abo_anillo_ != nullptr) {
+            lv_obj_add_flag(abo_anillo_, LV_OBJ_FLAG_HIDDEN);
+        }
+        return;
+    }
+    if (abo_anillo_ == nullptr) {
+        // Sobre todo lo demás y pegado al borde: lo que falta del temporizador o del pomodoro
+        abo_anillo_ = lv_arc_create(lv_layer_top());
+        lv_obj_set_size(abo_anillo_, width_, height_);
+        lv_obj_center(abo_anillo_);
+        lv_arc_set_rotation(abo_anillo_, 270);
+        lv_arc_set_bg_angles(abo_anillo_, 0, 360);
+        lv_arc_set_range(abo_anillo_, 0, 1000);
+        lv_obj_remove_style(abo_anillo_, nullptr, LV_PART_KNOB);
+        lv_obj_remove_flag(abo_anillo_, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_style_pad_all(abo_anillo_, 0, 0);
+        lv_obj_set_style_arc_width(abo_anillo_, 5, LV_PART_MAIN);
+        lv_obj_set_style_arc_width(abo_anillo_, 5, LV_PART_INDICATOR);
+        lv_obj_set_style_arc_color(abo_anillo_, lv_color_hex(0x2A2F36), LV_PART_MAIN);
+        lv_obj_set_style_arc_rounded(abo_anillo_, true, LV_PART_INDICATOR);
+    }
+    lv_obj_set_style_arc_color(abo_anillo_, lv_color_hex(color), LV_PART_INDICATOR);
+    lv_arc_set_value(abo_anillo_, milesimas > 1000 ? 1000 : milesimas);
+    lv_obj_remove_flag(abo_anillo_, LV_OBJ_FLAG_HIDDEN);
+}
+
 void LcdDisplay::SetEmotion(const char* emotion) {
     // Stop any running GIF animation
     if (gif_controller_) {
