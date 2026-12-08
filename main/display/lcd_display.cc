@@ -7,6 +7,7 @@
 #include <vector>
 #include <algorithm>
 #include <font_awesome.h>
+#include <cJSON.h>
 #include <esp_log.h>
 #include <esp_err.h>
 #include <esp_lvgl_port.h>
@@ -965,147 +966,347 @@ void LcdDisplay::SetAboAnillo(int milesimas, uint32_t color) {
     lv_obj_remove_flag(abo_anillo_, LV_OBJ_FLAG_HIDDEN);
 }
 
-// Abo: la pantalla de carga de los reportes. Formas simples (dos ojos, un texto, una barra y un contador) sobre el
-// fondo oscuro; el movimiento lo hacen las animaciones de LVGL: la barra avanza suave, un brillo la recorre para que
-// no se vea pegada mientras espera, y los ojos pestañean.
-void LcdDisplay::SetAboCarga(int hechos, int total) {
-    DisplayLockGuard lock(this);
-    if (hechos < 0 || total <= 0) {
-        if (abo_carga_ != nullptr) {
-            lv_obj_add_flag(abo_carga_, LV_OBJ_FLAG_HIDDEN);
-        }
+// ---------------------------------------------------------------------------------------------------------------
+// Abo: pantallas descritas desde el computador. El robot solo sabe dibujar piezas simples y animarlas; qué pantalla
+// se arma (reposo, carga de reportes, tareas…) lo decide el puente, así que una pantalla nueva no exige grabar el
+// robot. Coordenadas en píxeles de la pantalla (0 a 239), siempre el centro de la pieza.
+//   {"type":"abo_pantalla","id":"reposo","fondo":921878,"e":[ pieza, pieza, … ]}
+//   t texto    {"k":"t","x","y","s":"17:42","f":48,"c":color,"al":"c|l|r","w":ancho máximo}
+//   r caja     {"k":"r","x","y","w","h","rd":radio,"c":color,"o":opacidad 0-255,"b":grosor del borde (sin relleno)}
+//   l línea    {"k":"l","p":[x1,y1,x2,y2,…],"w":grosor,"c":color}
+//   a arco     {"k":"a","x","y","r":radio,"w":grosor,"v":0-1000,"c":color,"bg":color del riel,"ini":grados,"lar":grados}
+//   b barra    {"k":"b","x","y","w","h","v":0-1000,"c":color,"bg":color,"br":1 con brillo que la recorre}
+//   i imagen   {"k":"i","x","y","n":"abo_mini","n2":"abo_mini_c" (pestañea con esta),"o":opacidad}
+// Comunes: "oc":1 oculta la pieza; "an":"flota|late|gira|entra" la anima.
+namespace {
+int AboNum(const cJSON* o, const char* clave, int defecto) {
+    auto v = cJSON_GetObjectItem(o, clave);
+    return cJSON_IsNumber(v) ? (int)v->valuedouble : defecto;
+}
+const char* AboTxt(const cJSON* o, const char* clave, const char* defecto) {
+    auto v = cJSON_GetObjectItem(o, clave);
+    return cJSON_IsString(v) ? v->valuestring : defecto;
+}
+const lv_font_t* AboFuente(int tamano, const lv_font_t* normal) {
+#if LV_FONT_MONTSERRAT_48
+    if (tamano >= 40) return &lv_font_montserrat_48;
+#endif
+#if LV_FONT_MONTSERRAT_28
+    if (tamano >= 24) return &lv_font_montserrat_28;
+#endif
+    return normal;
+}
+void AboAnimarValor(lv_obj_t* obj, int desde, int hasta, lv_anim_exec_xcb_t cb) {
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, obj);
+    lv_anim_set_exec_cb(&a, cb);
+    lv_anim_set_values(&a, desde, hasta);
+    lv_anim_set_duration(&a, 600);
+    lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+    lv_anim_start(&a);
+}
+void AboAnimar(lv_obj_t* obj, const char* cual, char tipo) {
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, obj);
+    if (strcmp(cual, "flota") == 0) {
+        lv_anim_set_exec_cb(&a, [](void* o, int32_t v) { lv_obj_set_style_translate_y(static_cast<lv_obj_t*>(o), v, 0); });
+        lv_anim_set_values(&a, 0, -4);
+        lv_anim_set_duration(&a, 1500);
+        lv_anim_set_playback_duration(&a, 1500);
+        lv_anim_set_path_cb(&a, lv_anim_path_ease_in_out);
+        lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
+    } else if (strcmp(cual, "late") == 0) {
+        lv_anim_set_exec_cb(&a, [](void* o, int32_t v) { lv_obj_set_style_opa(static_cast<lv_obj_t*>(o), (lv_opa_t)v, 0); });
+        lv_anim_set_values(&a, 255, 80);
+        lv_anim_set_duration(&a, 500);
+        lv_anim_set_playback_duration(&a, 500);
+        lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
+    } else if (strcmp(cual, "gira") == 0 && tipo == 'a') {
+        lv_anim_set_exec_cb(&a, [](void* o, int32_t v) { lv_arc_set_rotation(static_cast<lv_obj_t*>(o), v); });
+        lv_anim_set_values(&a, 0, 360);
+        lv_anim_set_duration(&a, 1600);
+        lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
+    } else if (strcmp(cual, "entra") == 0) {
+        lv_anim_set_exec_cb(&a, [](void* o, int32_t v) {
+            lv_obj_set_style_translate_y(static_cast<lv_obj_t*>(o), v, 0);
+            lv_obj_set_style_opa(static_cast<lv_obj_t*>(o), (lv_opa_t)(255 - v * 255 / 30), 0);
+        });
+        lv_anim_set_values(&a, 30, 0);
+        lv_anim_set_duration(&a, 380);
+        lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+    } else {
         return;
     }
-    const uint32_t kFondo = 0x0E1116, kCeleste = 0x00ADEF, kVerde = 0x13A47B, kRiel = 0x1F2630;
-    if (abo_carga_ == nullptr) {
-        abo_carga_ = lv_obj_create(lv_layer_top());
-        lv_obj_remove_style_all(abo_carga_);
-        lv_obj_set_size(abo_carga_, width_, height_);
-        lv_obj_center(abo_carga_);
-        lv_obj_set_style_bg_color(abo_carga_, lv_color_hex(kFondo), 0);
-        lv_obj_set_style_bg_opa(abo_carga_, LV_OPA_COVER, 0);
-        lv_obj_remove_flag(abo_carga_, LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_remove_flag(abo_carga_, LV_OBJ_FLAG_CLICKABLE);
+    lv_anim_start(&a);
+}
+}  // namespace
 
-        // los ojos de Abo, arriba: dos pastillas celestes que pestañean
-        abo_carga_ojos_ = lv_obj_create(abo_carga_);
-        lv_obj_remove_style_all(abo_carga_ojos_);
-        lv_obj_set_size(abo_carga_ojos_, 48, 22);
-        lv_obj_align(abo_carga_ojos_, LV_ALIGN_CENTER, 0, -66);
-        lv_obj_remove_flag(abo_carga_ojos_, LV_OBJ_FLAG_SCROLLABLE);
-        for (int i = 0; i < 2; i++) {
-            lv_obj_t* ojo = lv_obj_create(abo_carga_ojos_);
-            lv_obj_remove_style_all(ojo);
-            lv_obj_set_size(ojo, 14, 22);
-            lv_obj_set_pos(ojo, i * 34, 0);
-            lv_obj_set_style_radius(ojo, 7, 0);
-            lv_obj_set_style_bg_color(ojo, lv_color_hex(kCeleste), 0);
-            lv_obj_set_style_bg_opa(ojo, LV_OPA_COVER, 0);
+bool LcdDisplay::AboPantallaVisible() {
+    DisplayLockGuard lock(this);
+    return abo_panel_ != nullptr && !lv_obj_has_flag(abo_panel_, LV_OBJ_FLAG_HIDDEN);
+}
+
+void LcdDisplay::AboActualizarPieza(AboPieza& p, const void* pieza_v, bool nueva) {
+    auto e = static_cast<const cJSON*>(pieza_v);
+    int x = AboNum(e, "x", 120), y = AboNum(e, "y", 120);
+    uint32_t color = (uint32_t)AboNum(e, "c", 0xFFFFFF);
+    switch (p.tipo) {
+        case 't': {
+            const char* s = AboTxt(e, "s", "");
+            if (nueva || strcmp(lv_label_get_text(p.obj), s) != 0) {
+                lv_label_set_text(p.obj, s);
+                if (!nueva && AboNum(e, "fd", 0)) {      // "fd":1: el texto nuevo aparece desvaneciéndose
+                    AboAnimar(p.obj, "entra", 't');
+                }
+            }
+            lv_obj_set_style_text_color(p.obj, lv_color_hex(color), 0);
+            const char* al = AboTxt(e, "al", "c");
+            if (al[0] == 'l') lv_obj_align(p.obj, LV_ALIGN_LEFT_MID, x, y - height_ / 2);
+            else if (al[0] == 'r') lv_obj_align(p.obj, LV_ALIGN_RIGHT_MID, x - width_, y - height_ / 2);
+            else lv_obj_align(p.obj, LV_ALIGN_CENTER, x - width_ / 2, y - height_ / 2);
+            break;
         }
-        lv_anim_t parpadeo;
-        lv_anim_init(&parpadeo);
-        lv_anim_set_var(&parpadeo, abo_carga_ojos_);
-        lv_anim_set_exec_cb(&parpadeo, [](void* objeto, int32_t valor) {
-            lv_obj_set_style_opa(static_cast<lv_obj_t*>(objeto), static_cast<lv_opa_t>(valor), 0);
-        });
-        lv_anim_set_values(&parpadeo, LV_OPA_COVER, LV_OPA_10);
-        lv_anim_set_duration(&parpadeo, 90);
-        lv_anim_set_playback_duration(&parpadeo, 90);
-        lv_anim_set_repeat_delay(&parpadeo, 2600);
-        lv_anim_set_repeat_count(&parpadeo, LV_ANIM_REPEAT_INFINITE);
-        lv_anim_start(&parpadeo);
-
-        abo_carga_titulo_ = lv_label_create(abo_carga_);
-        lv_obj_set_style_text_color(abo_carga_titulo_, lv_color_hex(0xE9ECEF), 0);
-        lv_obj_align(abo_carga_titulo_, LV_ALIGN_CENTER, 0, -26);
-
-        // la barra: riel oscuro, relleno celeste y un brillo que la recorre
-        abo_carga_barra_ = lv_bar_create(abo_carga_);
-        lv_obj_set_size(abo_carga_barra_, 156, 16);
-        lv_obj_align(abo_carga_barra_, LV_ALIGN_CENTER, 0, 8);
-        lv_obj_set_style_radius(abo_carga_barra_, 8, LV_PART_MAIN);
-        lv_obj_set_style_radius(abo_carga_barra_, 8, LV_PART_INDICATOR);
-        lv_obj_set_style_bg_color(abo_carga_barra_, lv_color_hex(kRiel), LV_PART_MAIN);
-        lv_obj_set_style_bg_opa(abo_carga_barra_, LV_OPA_COVER, LV_PART_MAIN);
-        lv_obj_set_style_bg_color(abo_carga_barra_, lv_color_hex(kCeleste), LV_PART_INDICATOR);
-        lv_obj_set_style_bg_opa(abo_carga_barra_, LV_OPA_COVER, LV_PART_INDICATOR);
-        lv_obj_set_style_anim_duration(abo_carga_barra_, 700, 0);
-        lv_obj_set_style_clip_corner(abo_carga_barra_, true, 0);
-        lv_obj_remove_flag(abo_carga_barra_, LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_t* brillo = lv_obj_create(abo_carga_barra_);
-        lv_obj_remove_style_all(brillo);
-        lv_obj_set_size(brillo, 26, 16);
-        lv_obj_set_style_bg_color(brillo, lv_color_hex(0xFFFFFF), 0);
-        lv_obj_set_style_bg_opa(brillo, LV_OPA_30, 0);
-        lv_obj_add_flag(brillo, LV_OBJ_FLAG_IGNORE_LAYOUT);
-        lv_anim_t paso;
-        lv_anim_init(&paso);
-        lv_anim_set_var(&paso, brillo);
-        lv_anim_set_exec_cb(&paso, [](void* objeto, int32_t valor) {
-            lv_obj_set_x(static_cast<lv_obj_t*>(objeto), valor);
-        });
-        lv_anim_set_values(&paso, -30, 160);
-        lv_anim_set_duration(&paso, 1500);
-        lv_anim_set_repeat_delay(&paso, 300);
-        lv_anim_set_repeat_count(&paso, LV_ANIM_REPEAT_INFINITE);
-        lv_anim_start(&paso);
-
-        abo_carga_cuenta_ = lv_label_create(abo_carga_);
-        lv_obj_set_style_text_color(abo_carga_cuenta_, lv_color_hex(0xFFFFFF), 0);
-        lv_obj_align(abo_carga_cuenta_, LV_ALIGN_CENTER, 0, 40);
-
-        // el visto bueno del final: un aro verde y dos trazos
-        abo_carga_listo_ = lv_arc_create(abo_carga_);
-        lv_obj_set_size(abo_carga_listo_, 84, 84);
-        lv_obj_align(abo_carga_listo_, LV_ALIGN_CENTER, 0, -30);
-        lv_arc_set_bg_angles(abo_carga_listo_, 0, 360);
-        lv_arc_set_range(abo_carga_listo_, 0, 100);
-        lv_arc_set_rotation(abo_carga_listo_, 270);
-        lv_obj_remove_style(abo_carga_listo_, nullptr, LV_PART_KNOB);
-        lv_obj_remove_flag(abo_carga_listo_, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_set_style_arc_width(abo_carga_listo_, 6, LV_PART_MAIN);
-        lv_obj_set_style_arc_width(abo_carga_listo_, 6, LV_PART_INDICATOR);
-        lv_obj_set_style_arc_color(abo_carga_listo_, lv_color_hex(kRiel), LV_PART_MAIN);
-        lv_obj_set_style_arc_color(abo_carga_listo_, lv_color_hex(kVerde), LV_PART_INDICATOR);
-        lv_obj_set_style_anim_duration(abo_carga_listo_, 500, 0);
-        static const lv_point_precise_t kVisto[] = { {24, 43}, {37, 56}, {61, 30} };
-        lv_obj_t* visto = lv_line_create(abo_carga_listo_);
-        lv_line_set_points(visto, kVisto, 3);
-        lv_obj_set_style_line_width(visto, 7, 0);
-        lv_obj_set_style_line_rounded(visto, true, 0);
-        lv_obj_set_style_line_color(visto, lv_color_hex(kVerde), 0);
-        lv_obj_set_pos(visto, 0, 0);
+        case 'r': {
+            int borde = AboNum(e, "b", 0);
+            lv_obj_set_size(p.obj, AboNum(e, "w", 10), AboNum(e, "h", 10));
+            lv_obj_set_style_radius(p.obj, AboNum(e, "rd", 0), 0);
+            if (borde > 0) {
+                lv_obj_set_style_bg_opa(p.obj, LV_OPA_TRANSP, 0);
+                lv_obj_set_style_border_width(p.obj, borde, 0);
+                lv_obj_set_style_border_color(p.obj, lv_color_hex(color), 0);
+                lv_obj_set_style_border_opa(p.obj, (lv_opa_t)AboNum(e, "o", 255), 0);
+            } else {
+                lv_obj_set_style_border_width(p.obj, 0, 0);
+                lv_obj_set_style_bg_color(p.obj, lv_color_hex(color), 0);
+                lv_obj_set_style_bg_opa(p.obj, (lv_opa_t)AboNum(e, "o", 255), 0);
+            }
+            lv_obj_align(p.obj, LV_ALIGN_CENTER, x - width_ / 2, y - height_ / 2);
+            break;
+        }
+        case 'l': {
+            lv_obj_set_style_line_color(p.obj, lv_color_hex(color), 0);
+            lv_obj_set_style_line_width(p.obj, AboNum(e, "w", 4), 0);
+            break;
+        }
+        case 'a': {
+            int valor = AboNum(e, "v", 0);
+            lv_obj_set_style_arc_color(p.obj, lv_color_hex(color), LV_PART_INDICATOR);
+            if (nueva) {
+                lv_arc_set_value(p.obj, valor);
+            } else if (valor != p.valor) {
+                AboAnimarValor(p.obj, p.valor, valor, [](void* o, int32_t v) { lv_arc_set_value(static_cast<lv_obj_t*>(o), v); });
+            }
+            p.valor = valor;
+            break;
+        }
+        case 'b': {
+            int valor = AboNum(e, "v", 0);
+            lv_obj_set_style_bg_color(p.obj, lv_color_hex(color), LV_PART_INDICATOR);
+            if (nueva || valor != p.valor) {
+                lv_bar_set_value(p.obj, valor, nueva ? LV_ANIM_OFF : LV_ANIM_ON);
+            }
+            p.valor = valor;
+            break;
+        }
+        case 'i': {
+            // otra imagen en la misma pieza (el ícono del dato que toca): p.valor recuerda cuál se muestra.
+            // No aplica a las que pestañean, que alternan solas entre sus dos imágenes.
+            const char* nombre = AboTxt(e, "n", "");
+            int huella = 0;
+            for (const char* c = nombre; *c; c++) huella = huella * 31 + *c;
+            if (!nueva && huella != p.valor && AboTxt(e, "n2", "")[0] == 0) {
+                auto caras = static_cast<LvglTheme*>(current_theme_)->emoji_collection();
+                auto imagen = caras != nullptr ? caras->GetEmojiImage(nombre) : nullptr;
+                if (imagen != nullptr) lv_image_set_src(p.obj, imagen->image_dsc());
+            }
+            p.valor = huella;
+            lv_obj_set_style_opa(p.obj, (lv_opa_t)AboNum(e, "o", 255), 0);
+            lv_obj_align(p.obj, LV_ALIGN_CENTER, x - width_ / 2, y - height_ / 2);
+            break;
+        }
     }
-    bool listo = hechos >= total;
-    if (listo) {
-        lv_obj_add_flag(abo_carga_ojos_, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(abo_carga_titulo_, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(abo_carga_barra_, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_remove_flag(abo_carga_listo_, LV_OBJ_FLAG_HIDDEN);
-        lv_arc_set_value(abo_carga_listo_, 0);
-        lv_anim_t aro;
-        lv_anim_init(&aro);
-        lv_anim_set_var(&aro, abo_carga_listo_);
-        lv_anim_set_exec_cb(&aro, [](void* objeto, int32_t valor) {
-            lv_arc_set_value(static_cast<lv_obj_t*>(objeto), valor);
-        });
-        lv_anim_set_values(&aro, 0, 100);
-        lv_anim_set_duration(&aro, 500);
-        lv_anim_start(&aro);
-        lv_label_set_text(abo_carga_cuenta_, "Reportes al d\u00eda");
+    if (AboNum(e, "oc", 0)) lv_obj_add_flag(p.obj, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_remove_flag(p.obj, LV_OBJ_FLAG_HIDDEN);
+}
+
+void LcdDisplay::AboCrearPieza(const void* pieza_v) {
+    auto e = static_cast<const cJSON*>(pieza_v);
+    const char* k = AboTxt(e, "k", "");
+    AboPieza p = { k[0], nullptr, 0 };
+    auto normal = static_cast<LvglTheme*>(current_theme_)->text_font()->font();
+    switch (p.tipo) {
+        case 't': {
+            p.obj = lv_label_create(abo_panel_);
+            lv_obj_set_style_text_font(p.obj, AboFuente(AboNum(e, "f", 16), normal), 0);
+            int ancho = AboNum(e, "w", 0);
+            if (ancho > 0) {
+                lv_obj_set_width(p.obj, ancho);
+                lv_label_set_long_mode(p.obj, LV_LABEL_LONG_DOT);
+                char al = AboTxt(e, "al", "c")[0];
+                lv_obj_set_style_text_align(p.obj, al == 'l' ? LV_TEXT_ALIGN_LEFT : al == 'r' ? LV_TEXT_ALIGN_RIGHT : LV_TEXT_ALIGN_CENTER, 0);
+            }
+            break;
+        }
+        case 'r': {
+            p.obj = lv_obj_create(abo_panel_);
+            lv_obj_remove_style_all(p.obj);
+            lv_obj_remove_flag(p.obj, LV_OBJ_FLAG_SCROLLABLE);
+            break;
+        }
+        case 'l': {
+            auto pts = cJSON_GetObjectItem(e, "p");
+            int n = cJSON_IsArray(pts) ? cJSON_GetArraySize(pts) / 2 : 0;
+            if (n < 2) return;
+            auto puntos = std::make_unique<lv_point_precise_t[]>(n);
+            for (int i = 0; i < n; i++) {
+                puntos[i].x = (lv_value_precise_t)cJSON_GetArrayItem(pts, i * 2)->valuedouble;
+                puntos[i].y = (lv_value_precise_t)cJSON_GetArrayItem(pts, i * 2 + 1)->valuedouble;
+            }
+            p.obj = lv_line_create(abo_panel_);
+            lv_line_set_points(p.obj, puntos.get(), n);
+            lv_obj_set_style_line_rounded(p.obj, true, 0);
+            lv_obj_set_pos(p.obj, 0, 0);
+            abo_puntos_.push_back(std::move(puntos));
+            break;
+        }
+        case 'a': {
+            int radio = AboNum(e, "r", 110), grosor = AboNum(e, "w", 8);
+            p.obj = lv_arc_create(abo_panel_);
+            lv_obj_set_size(p.obj, radio * 2, radio * 2);
+            lv_obj_align(p.obj, LV_ALIGN_CENTER, AboNum(e, "x", 120) - width_ / 2, AboNum(e, "y", 120) - height_ / 2);
+            lv_arc_set_rotation(p.obj, AboNum(e, "ini", 270));
+            lv_arc_set_bg_angles(p.obj, 0, AboNum(e, "lar", 360));
+            lv_arc_set_range(p.obj, 0, 1000);
+            lv_obj_remove_style(p.obj, nullptr, LV_PART_KNOB);
+            lv_obj_remove_flag(p.obj, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_set_style_pad_all(p.obj, 0, 0);
+            lv_obj_set_style_arc_width(p.obj, grosor, LV_PART_MAIN);
+            lv_obj_set_style_arc_width(p.obj, grosor, LV_PART_INDICATOR);
+            lv_obj_set_style_arc_rounded(p.obj, true, LV_PART_INDICATOR);
+            int riel = AboNum(e, "bg", -1);
+            if (riel >= 0) lv_obj_set_style_arc_color(p.obj, lv_color_hex((uint32_t)riel), LV_PART_MAIN);
+            else lv_obj_set_style_arc_opa(p.obj, LV_OPA_TRANSP, LV_PART_MAIN);
+            break;
+        }
+        case 'b': {
+            int alto = AboNum(e, "h", 16);
+            p.obj = lv_bar_create(abo_panel_);
+            lv_obj_set_size(p.obj, AboNum(e, "w", 150), alto);
+            lv_obj_align(p.obj, LV_ALIGN_CENTER, AboNum(e, "x", 120) - width_ / 2, AboNum(e, "y", 120) - height_ / 2);
+            lv_bar_set_range(p.obj, 0, 1000);
+            lv_obj_set_style_radius(p.obj, alto / 2, LV_PART_MAIN);
+            lv_obj_set_style_radius(p.obj, alto / 2, LV_PART_INDICATOR);
+            lv_obj_set_style_bg_color(p.obj, lv_color_hex((uint32_t)AboNum(e, "bg", 0x1F2630)), LV_PART_MAIN);
+            lv_obj_set_style_bg_opa(p.obj, LV_OPA_COVER, LV_PART_MAIN);
+            lv_obj_set_style_bg_opa(p.obj, LV_OPA_COVER, LV_PART_INDICATOR);
+            lv_obj_set_style_anim_duration(p.obj, 700, 0);
+            lv_obj_set_style_clip_corner(p.obj, true, 0);
+            lv_obj_remove_flag(p.obj, LV_OBJ_FLAG_SCROLLABLE);
+            if (AboNum(e, "br", 0)) {        // un brillo que la recorre, para que no se vea pegada mientras espera
+                lv_obj_t* brillo = lv_obj_create(p.obj);
+                lv_obj_remove_style_all(brillo);
+                lv_obj_set_size(brillo, 26, alto);
+                lv_obj_set_style_bg_color(brillo, lv_color_hex(0xFFFFFF), 0);
+                lv_obj_set_style_bg_opa(brillo, LV_OPA_30, 0);
+                lv_anim_t a;
+                lv_anim_init(&a);
+                lv_anim_set_var(&a, brillo);
+                lv_anim_set_exec_cb(&a, [](void* o, int32_t v) { lv_obj_set_x(static_cast<lv_obj_t*>(o), v); });
+                lv_anim_set_values(&a, -30, AboNum(e, "w", 150) + 4);
+                lv_anim_set_duration(&a, 1500);
+                lv_anim_set_repeat_delay(&a, 300);
+                lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
+                lv_anim_start(&a);
+            }
+            break;
+        }
+        case 'i': {
+            auto caras = static_cast<LvglTheme*>(current_theme_)->emoji_collection();
+            auto abierta = caras != nullptr ? caras->GetEmojiImage(AboTxt(e, "n", "neutral")) : nullptr;
+            if (abierta == nullptr) return;
+            p.obj = lv_image_create(abo_panel_);
+            lv_image_set_src(p.obj, abierta->image_dsc());
+            auto cerrada = caras->GetEmojiImage(AboTxt(e, "n2", ""));
+            if (cerrada != nullptr) {        // pestañea: cada tanto muestra la otra imagen un instante
+                auto par = std::make_unique<AboParpadeo>(AboParpadeo{ p.obj, abierta->image_dsc(), cerrada->image_dsc(), false });
+                lv_anim_t a;
+                lv_anim_init(&a);
+                lv_anim_set_var(&a, par.get());
+                lv_anim_set_exec_cb(&a, [](void* v, int32_t valor) {
+                    auto par = static_cast<AboParpadeo*>(v);
+                    bool cerrar = valor > 960;
+                    if (cerrar != par->cerrado) {
+                        par->cerrado = cerrar;
+                        lv_image_set_src(par->obj, cerrar ? par->cerrada : par->abierta);
+                    }
+                });
+                lv_anim_set_values(&a, 0, 1000);
+                lv_anim_set_duration(&a, 3600);
+                lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
+                lv_anim_start(&a);
+                abo_parpadeos_.push_back(std::move(par));
+            }
+            break;
+        }
+        default:
+            return;
+    }
+    if (p.obj == nullptr) return;
+    lv_obj_remove_flag(p.obj, LV_OBJ_FLAG_CLICKABLE);
+    AboActualizarPieza(p, e, true);
+    const char* an = AboTxt(e, "an", "");
+    if (an[0] != 0) AboAnimar(p.obj, an, p.tipo);
+    abo_piezas_.push_back(p);
+}
+
+void LcdDisplay::SetAboPantalla(const char* json) {
+    cJSON* root = cJSON_Parse(json);
+    DisplayLockGuard lock(this);
+    const char* id = root != nullptr ? AboTxt(root, "id", "") : "";
+    auto piezas = root != nullptr ? cJSON_GetObjectItem(root, "e") : nullptr;
+    if (id[0] == 0 || !cJSON_IsArray(piezas)) {
+        if (abo_panel_ != nullptr) lv_obj_add_flag(abo_panel_, LV_OBJ_FLAG_HIDDEN);
+        if (root != nullptr) cJSON_Delete(root);
+        return;
+    }
+    if (abo_panel_ == nullptr) {
+        abo_panel_ = lv_obj_create(lv_layer_top());
+        lv_obj_remove_style_all(abo_panel_);
+        lv_obj_set_size(abo_panel_, width_, height_);
+        lv_obj_center(abo_panel_);
+        lv_obj_set_style_bg_opa(abo_panel_, LV_OPA_COVER, 0);
+        lv_obj_remove_flag(abo_panel_, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_remove_flag(abo_panel_, LV_OBJ_FLAG_CLICKABLE);
+    }
+    lv_obj_set_style_bg_color(abo_panel_, lv_color_hex((uint32_t)AboNum(root, "fondo", 0x0E1116)), 0);
+    int n = cJSON_GetArraySize(piezas);
+    bool misma = abo_panel_id_ == id && (int)abo_piezas_.size() == n;
+    for (int i = 0; misma && i < n; i++) {
+        misma = AboTxt(cJSON_GetArrayItem(piezas, i), "k", "")[0] == abo_piezas_[i].tipo;
+    }
+    if (misma) {
+        for (int i = 0; i < n; i++) {
+            AboActualizarPieza(abo_piezas_[i], cJSON_GetArrayItem(piezas, i), false);
+        }
     } else {
-        lv_obj_remove_flag(abo_carga_ojos_, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_remove_flag(abo_carga_titulo_, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_remove_flag(abo_carga_barra_, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(abo_carga_listo_, LV_OBJ_FLAG_HIDDEN);
-        lv_label_set_text(abo_carga_titulo_, "Actualizando");
-        lv_bar_set_range(abo_carga_barra_, 0, total * 100);
-        // un mínimo a la vista desde el principio, para que la barra no parta vacía
-        lv_bar_set_value(abo_carga_barra_, hechos == 0 ? 12 : hechos * 100, LV_ANIM_ON);
-        lv_label_set_text_fmt(abo_carga_cuenta_, "%d de %d reportes", hechos, total);
+        for (auto& par : abo_parpadeos_) lv_anim_delete(par.get(), nullptr);
+        lv_obj_clean(abo_panel_);
+        abo_piezas_.clear();
+        abo_puntos_.clear();
+        abo_parpadeos_.clear();
+        abo_panel_id_ = id;
+        for (int i = 0; i < n && i < 48; i++) {
+            AboCrearPieza(cJSON_GetArrayItem(piezas, i));
+        }
+        // si alguna pieza no se pudo crear, la próxima vez se arma de nuevo en vez de actualizar en el lugar
+        if ((int)abo_piezas_.size() != n) abo_panel_id_.clear();
     }
-    lv_obj_remove_flag(abo_carga_, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_move_foreground(abo_carga_);
+    lv_obj_remove_flag(abo_panel_, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_move_foreground(abo_panel_);
+    if (abo_anillo_ != nullptr) lv_obj_move_foreground(abo_anillo_);
+    cJSON_Delete(root);
 }
 
 void LcdDisplay::SetEmotion(const char* emotion) {

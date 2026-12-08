@@ -256,6 +256,15 @@ void Application::DismissAlert() {
     }
 }
 
+void Application::AboToque(const char* gesto) {
+    std::string texto = std::string("{\"type\":\"abo_toque\",\"gesto\":\"") + gesto + "\"}";
+    Schedule([this, texto]() {
+        if (protocol_) {
+            protocol_->SendAboEvento(texto);
+        }
+    });
+}
+
 void Application::ToggleChatState() {
     if (device_state_ == kDeviceStateActivating) {
         SetDeviceState(kDeviceStateIdle);
@@ -551,15 +560,16 @@ void Application::Start() {
             Schedule([display, f, c]() {
                 display->SetAboAnillo(f, c);
             });
-        } else if (strcmp(type->valuestring, "abo_carga") == 0) {
-            // Abo: la pantalla de carga de los reportes (hechos de total; hechos -1 la quita)
-            auto hechos = cJSON_GetObjectItem(root, "hechos");
-            auto total = cJSON_GetObjectItem(root, "total");
-            int h = cJSON_IsNumber(hechos) ? hechos->valueint : -1;
-            int t = cJSON_IsNumber(total) ? total->valueint : 0;
-            Schedule([display, h, t]() {
-                display->SetAboCarga(h, t);
-            });
+        } else if (strcmp(type->valuestring, "abo_pantalla") == 0) {
+            // Abo: una pantalla descrita desde el computador (ver LcdDisplay::SetAboPantalla)
+            char* crudo = cJSON_PrintUnformatted(root);
+            if (crudo != nullptr) {
+                std::string texto(crudo);
+                cJSON_free(crudo);
+                Schedule([display, texto]() {
+                    display->SetAboPantalla(texto.c_str());
+                });
+            }
         } else if (strcmp(type->valuestring, "abo_despertar") == 0) {
             // Abo: el puente oyó «oye Abo»: se abre la conversación, como al apretar el botón
             Schedule([this]() {
@@ -777,6 +787,7 @@ void Application::SetDeviceState(DeviceState state) {
 #endif
             break;
         case kDeviceStateConnecting:
+            display->SetAboPantalla("");       // Abo: al conversar se ve la cara y lo que se dice, no el panel
             display->SetStatus(Lang::Strings::CONNECTING);
             display->SetEmotion("neutral");
             display->SetChatMessage("system", "");

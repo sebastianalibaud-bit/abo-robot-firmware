@@ -38,9 +38,10 @@ public:
     // Abo: el anillo del temporizador, pegado al borde de la pantalla redonda. `milesimas` es lo que falta (0 a 1000);
     // con -1 se quita. Sin efecto en pantallas que no lo implementan.
     virtual void SetAboAnillo(int milesimas, uint32_t color) {}
-    // Abo: la pantalla de carga de «actualiza los reportes»: una barra que se llena con cada reporte que termina.
-    // `hechos` de `total`; con hechos == total muestra el visto bueno, y con -1 se quita.
-    virtual void SetAboCarga(int hechos, int total) {}
+    // Abo: una pantalla descrita desde el computador (JSON con sus piezas: textos, rectángulos, líneas, arcos,
+    // barras e imágenes de Abo). Con el mismo "id" y las mismas piezas se actualiza en el lugar; con id vacío se quita.
+    virtual void SetAboPantalla(const char* json) {}
+    virtual bool AboPantallaVisible() { return false; }
     virtual void SetTheme(Theme* theme);
     virtual Theme* GetTheme() { return current_theme_; }
     virtual void UpdateStatusBar(bool update_all = false);

@@ -52,6 +52,8 @@ public:
     void DismissAlert();
     void AbortSpeaking(AbortReason reason);
     void ToggleChatState();
+    // Abo: avisa al computador un gesto en la pantalla ("toque", "izq", "der", "arr", "aba")
+    void AboToque(const char* gesto);
     void StartListening();
     void StopListening();
     void Reboot();

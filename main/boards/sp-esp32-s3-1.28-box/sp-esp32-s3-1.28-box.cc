@@ -1,3 +1,4 @@
+#include <cstdlib>
 #include "wifi_board.h"
 #include "codecs/es8311_audio_codec.h"
 #include "display/lcd_display.h"
@@ -166,6 +167,7 @@ private:
         auto touchpad = board.GetTouchpad();
         static bool was_touched = false;
         static int64_t touch_start_time = 0;
+        static int x0 = 0, y0 = 0, x1 = 0, y1 = 0;      // Abo: dónde empezó y dónde va el dedo, para reconocer deslizar
         const int64_t TOUCH_THRESHOLD_MS = 500;  // 触摸时长阈值，超过500ms视为长按
 
         touchpad->UpdateTouchPoint();
@@ -175,15 +177,28 @@ private:
         if (touch_point.num > 0 && !was_touched) {
             was_touched = true;
             touch_start_time = esp_timer_get_time() / 1000; // 转换为毫秒
+            x0 = x1 = touch_point.x;
+            y0 = y1 = touch_point.y;
+        }
+        else if (touch_point.num > 0) {
+            x1 = touch_point.x;
+            y1 = touch_point.y;
         }
         // 检测触摸释放
         else if (touch_point.num == 0 && was_touched) {
             was_touched = false;
             int64_t touch_duration = (esp_timer_get_time() / 1000) - touch_start_time;
 
+            // Abo: un deslizamiento se avisa al computador (cambia de tarjeta) y no abre la conversación
+            int dx = x1 - x0, dy = y1 - y0;
+            if (abs(dx) > 45 || abs(dy) > 45) {
+                const char* gesto = abs(dx) >= abs(dy) ? (dx < 0 ? "izq" : "der") : (dy < 0 ? "arr" : "aba");
+                Application::GetInstance().AboToque(gesto);
+            }
             // 只有短触才触发
-            if (touch_duration < TOUCH_THRESHOLD_MS) {
+            else if (touch_duration < TOUCH_THRESHOLD_MS) {
                 auto& app = Application::GetInstance();
+                app.AboToque("toque");
 #if !CONFIG_ABO_USB_PROTOCOL
                 if (app.GetDeviceState() == kDeviceStateStarting &&
                     !WifiStation::GetInstance().IsConnected()) {
