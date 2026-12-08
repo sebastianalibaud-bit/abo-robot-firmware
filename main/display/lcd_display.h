@@ -28,6 +28,12 @@ protected:
     lv_obj_t* emoji_label_ = nullptr;
     lv_obj_t* emoji_image_ = nullptr;
     lv_obj_t* abo_anillo_ = nullptr;        // Abo: el anillo del temporizador
+    lv_obj_t* abo_carga_ = nullptr;         // Abo: la pantalla de carga de los reportes (tapa todo mientras dura)
+    lv_obj_t* abo_carga_titulo_ = nullptr;
+    lv_obj_t* abo_carga_barra_ = nullptr;
+    lv_obj_t* abo_carga_cuenta_ = nullptr;
+    lv_obj_t* abo_carga_ojos_ = nullptr;
+    lv_obj_t* abo_carga_listo_ = nullptr;   // el círculo con el visto bueno
     std::unique_ptr<LvglGif> gif_controller_ = nullptr;
     lv_obj_t* emoji_box_ = nullptr;
     lv_obj_t* chat_message_label_ = nullptr;
@@ -47,6 +53,7 @@ public:
     ~LcdDisplay();
     virtual void SetEmotion(const char* emotion) override;
     virtual void SetAboAnillo(int milesimas, uint32_t color) override;
+    virtual void SetAboCarga(int hechos, int total) override;
     virtual void SetChatMessage(const char* role, const char* content) override; 
     virtual void SetPreviewImage(std::unique_ptr<LvglImage> image) override;
 

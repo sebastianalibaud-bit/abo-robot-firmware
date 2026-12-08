@@ -965,6 +965,149 @@ void LcdDisplay::SetAboAnillo(int milesimas, uint32_t color) {
     lv_obj_remove_flag(abo_anillo_, LV_OBJ_FLAG_HIDDEN);
 }
 
+// Abo: la pantalla de carga de los reportes. Formas simples (dos ojos, un texto, una barra y un contador) sobre el
+// fondo oscuro; el movimiento lo hacen las animaciones de LVGL: la barra avanza suave, un brillo la recorre para que
+// no se vea pegada mientras espera, y los ojos pestañean.
+void LcdDisplay::SetAboCarga(int hechos, int total) {
+    DisplayLockGuard lock(this);
+    if (hechos < 0 || total <= 0) {
+        if (abo_carga_ != nullptr) {
+            lv_obj_add_flag(abo_carga_, LV_OBJ_FLAG_HIDDEN);
+        }
+        return;
+    }
+    const uint32_t kFondo = 0x0E1116, kCeleste = 0x00ADEF, kVerde = 0x13A47B, kRiel = 0x1F2630;
+    if (abo_carga_ == nullptr) {
+        abo_carga_ = lv_obj_create(lv_layer_top());
+        lv_obj_remove_style_all(abo_carga_);
+        lv_obj_set_size(abo_carga_, width_, height_);
+        lv_obj_center(abo_carga_);
+        lv_obj_set_style_bg_color(abo_carga_, lv_color_hex(kFondo), 0);
+        lv_obj_set_style_bg_opa(abo_carga_, LV_OPA_COVER, 0);
+        lv_obj_remove_flag(abo_carga_, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_remove_flag(abo_carga_, LV_OBJ_FLAG_CLICKABLE);
+
+        // los ojos de Abo, arriba: dos pastillas celestes que pestañean
+        abo_carga_ojos_ = lv_obj_create(abo_carga_);
+        lv_obj_remove_style_all(abo_carga_ojos_);
+        lv_obj_set_size(abo_carga_ojos_, 48, 22);
+        lv_obj_align(abo_carga_ojos_, LV_ALIGN_CENTER, 0, -66);
+        lv_obj_remove_flag(abo_carga_ojos_, LV_OBJ_FLAG_SCROLLABLE);
+        for (int i = 0; i < 2; i++) {
+            lv_obj_t* ojo = lv_obj_create(abo_carga_ojos_);
+            lv_obj_remove_style_all(ojo);
+            lv_obj_set_size(ojo, 14, 22);
+            lv_obj_set_pos(ojo, i * 34, 0);
+            lv_obj_set_style_radius(ojo, 7, 0);
+            lv_obj_set_style_bg_color(ojo, lv_color_hex(kCeleste), 0);
+            lv_obj_set_style_bg_opa(ojo, LV_OPA_COVER, 0);
+        }
+        lv_anim_t parpadeo;
+        lv_anim_init(&parpadeo);
+        lv_anim_set_var(&parpadeo, abo_carga_ojos_);
+        lv_anim_set_exec_cb(&parpadeo, [](void* objeto, int32_t valor) {
+            lv_obj_set_style_opa(static_cast<lv_obj_t*>(objeto), static_cast<lv_opa_t>(valor), 0);
+        });
+        lv_anim_set_values(&parpadeo, LV_OPA_COVER, LV_OPA_10);
+        lv_anim_set_duration(&parpadeo, 90);
+        lv_anim_set_playback_duration(&parpadeo, 90);
+        lv_anim_set_repeat_delay(&parpadeo, 2600);
+        lv_anim_set_repeat_count(&parpadeo, LV_ANIM_REPEAT_INFINITE);
+        lv_anim_start(&parpadeo);
+
+        abo_carga_titulo_ = lv_label_create(abo_carga_);
+        lv_obj_set_style_text_color(abo_carga_titulo_, lv_color_hex(0xE9ECEF), 0);
+        lv_obj_align(abo_carga_titulo_, LV_ALIGN_CENTER, 0, -26);
+
+        // la barra: riel oscuro, relleno celeste y un brillo que la recorre
+        abo_carga_barra_ = lv_bar_create(abo_carga_);
+        lv_obj_set_size(abo_carga_barra_, 156, 16);
+        lv_obj_align(abo_carga_barra_, LV_ALIGN_CENTER, 0, 8);
+        lv_obj_set_style_radius(abo_carga_barra_, 8, LV_PART_MAIN);
+        lv_obj_set_style_radius(abo_carga_barra_, 8, LV_PART_INDICATOR);
+        lv_obj_set_style_bg_color(abo_carga_barra_, lv_color_hex(kRiel), LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(abo_carga_barra_, LV_OPA_COVER, LV_PART_MAIN);
+        lv_obj_set_style_bg_color(abo_carga_barra_, lv_color_hex(kCeleste), LV_PART_INDICATOR);
+        lv_obj_set_style_bg_opa(abo_carga_barra_, LV_OPA_COVER, LV_PART_INDICATOR);
+        lv_obj_set_style_anim_duration(abo_carga_barra_, 700, 0);
+        lv_obj_set_style_clip_corner(abo_carga_barra_, true, 0);
+        lv_obj_remove_flag(abo_carga_barra_, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_t* brillo = lv_obj_create(abo_carga_barra_);
+        lv_obj_remove_style_all(brillo);
+        lv_obj_set_size(brillo, 26, 16);
+        lv_obj_set_style_bg_color(brillo, lv_color_hex(0xFFFFFF), 0);
+        lv_obj_set_style_bg_opa(brillo, LV_OPA_30, 0);
+        lv_obj_add_flag(brillo, LV_OBJ_FLAG_IGNORE_LAYOUT);
+        lv_anim_t paso;
+        lv_anim_init(&paso);
+        lv_anim_set_var(&paso, brillo);
+        lv_anim_set_exec_cb(&paso, [](void* objeto, int32_t valor) {
+            lv_obj_set_x(static_cast<lv_obj_t*>(objeto), valor);
+        });
+        lv_anim_set_values(&paso, -30, 160);
+        lv_anim_set_duration(&paso, 1500);
+        lv_anim_set_repeat_delay(&paso, 300);
+        lv_anim_set_repeat_count(&paso, LV_ANIM_REPEAT_INFINITE);
+        lv_anim_start(&paso);
+
+        abo_carga_cuenta_ = lv_label_create(abo_carga_);
+        lv_obj_set_style_text_color(abo_carga_cuenta_, lv_color_hex(0xFFFFFF), 0);
+        lv_obj_align(abo_carga_cuenta_, LV_ALIGN_CENTER, 0, 40);
+
+        // el visto bueno del final: un aro verde y dos trazos
+        abo_carga_listo_ = lv_arc_create(abo_carga_);
+        lv_obj_set_size(abo_carga_listo_, 84, 84);
+        lv_obj_align(abo_carga_listo_, LV_ALIGN_CENTER, 0, -30);
+        lv_arc_set_bg_angles(abo_carga_listo_, 0, 360);
+        lv_arc_set_range(abo_carga_listo_, 0, 100);
+        lv_arc_set_rotation(abo_carga_listo_, 270);
+        lv_obj_remove_style(abo_carga_listo_, nullptr, LV_PART_KNOB);
+        lv_obj_remove_flag(abo_carga_listo_, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_style_arc_width(abo_carga_listo_, 6, LV_PART_MAIN);
+        lv_obj_set_style_arc_width(abo_carga_listo_, 6, LV_PART_INDICATOR);
+        lv_obj_set_style_arc_color(abo_carga_listo_, lv_color_hex(kRiel), LV_PART_MAIN);
+        lv_obj_set_style_arc_color(abo_carga_listo_, lv_color_hex(kVerde), LV_PART_INDICATOR);
+        lv_obj_set_style_anim_duration(abo_carga_listo_, 500, 0);
+        static const lv_point_precise_t kVisto[] = { {24, 43}, {37, 56}, {61, 30} };
+        lv_obj_t* visto = lv_line_create(abo_carga_listo_);
+        lv_line_set_points(visto, kVisto, 3);
+        lv_obj_set_style_line_width(visto, 7, 0);
+        lv_obj_set_style_line_rounded(visto, true, 0);
+        lv_obj_set_style_line_color(visto, lv_color_hex(kVerde), 0);
+        lv_obj_set_pos(visto, 0, 0);
+    }
+    bool listo = hechos >= total;
+    if (listo) {
+        lv_obj_add_flag(abo_carga_ojos_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(abo_carga_titulo_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(abo_carga_barra_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_remove_flag(abo_carga_listo_, LV_OBJ_FLAG_HIDDEN);
+        lv_arc_set_value(abo_carga_listo_, 0);
+        lv_anim_t aro;
+        lv_anim_init(&aro);
+        lv_anim_set_var(&aro, abo_carga_listo_);
+        lv_anim_set_exec_cb(&aro, [](void* objeto, int32_t valor) {
+            lv_arc_set_value(static_cast<lv_obj_t*>(objeto), valor);
+        });
+        lv_anim_set_values(&aro, 0, 100);
+        lv_anim_set_duration(&aro, 500);
+        lv_anim_start(&aro);
+        lv_label_set_text(abo_carga_cuenta_, "Reportes al d\u00eda");
+    } else {
+        lv_obj_remove_flag(abo_carga_ojos_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_remove_flag(abo_carga_titulo_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_remove_flag(abo_carga_barra_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(abo_carga_listo_, LV_OBJ_FLAG_HIDDEN);
+        lv_label_set_text(abo_carga_titulo_, "Actualizando");
+        lv_bar_set_range(abo_carga_barra_, 0, total * 100);
+        // un mínimo a la vista desde el principio, para que la barra no parta vacía
+        lv_bar_set_value(abo_carga_barra_, hechos == 0 ? 12 : hechos * 100, LV_ANIM_ON);
+        lv_label_set_text_fmt(abo_carga_cuenta_, "%d de %d reportes", hechos, total);
+    }
+    lv_obj_remove_flag(abo_carga_, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_move_foreground(abo_carga_);
+}
+
 void LcdDisplay::SetEmotion(const char* emotion) {
     // Stop any running GIF animation
     if (gif_controller_) {
