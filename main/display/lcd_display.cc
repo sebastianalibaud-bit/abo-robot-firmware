@@ -971,7 +971,7 @@ void LcdDisplay::SetAboAnillo(int milesimas, uint32_t color) {
 // se arma (reposo, carga de reportes, tareas…) lo decide el puente, así que una pantalla nueva no exige grabar el
 // robot. Coordenadas en píxeles de la pantalla (0 a 239), siempre el centro de la pieza.
 //   {"type":"abo_pantalla","id":"reposo","fondo":921878,"e":[ pieza, pieza, … ]}
-//   t texto    {"k":"t","x","y","s":"17:42","f":48,"c":color,"al":"c|l|r","w":ancho máximo}
+//   t texto    {"k":"t","x","y","s":"17:42","f":48,"c":color,"al":"c|l|r","w":ancho máximo,"ld":1 (lo largo pasa corriendo)}
 //   r caja     {"k":"r","x","y","w","h","rd":radio,"c":color,"o":opacidad 0-255,"b":grosor del borde (sin relleno)}
 //   l línea    {"k":"l","p":[x1,y1,x2,y2,…],"w":grosor,"c":color}
 //   a arco     {"k":"a","x","y","r":radio,"w":grosor,"v":0-1000,"c":color,"bg":color del riel,"ini":grados,"lar":grados}
@@ -1201,7 +1201,8 @@ void LcdDisplay::AboCrearPieza(const void* pieza_v) {
             int ancho = AboNum(e, "w", 0);
             if (ancho > 0) {
                 lv_obj_set_width(p.obj, ancho);
-                lv_label_set_long_mode(p.obj, LV_LABEL_LONG_DOT);
+                // "ld":1: si no cabe, pasa corriendo (un titular); si no, se corta con puntos
+                lv_label_set_long_mode(p.obj, AboNum(e, "ld", 0) ? LV_LABEL_LONG_SCROLL_CIRCULAR : LV_LABEL_LONG_DOT);
                 char al = AboTxt(e, "al", "c")[0];
                 lv_obj_set_style_text_align(p.obj, al == 'l' ? LV_TEXT_ALIGN_LEFT : al == 'r' ? LV_TEXT_ALIGN_RIGHT : LV_TEXT_ALIGN_CENTER, 0);
             }
