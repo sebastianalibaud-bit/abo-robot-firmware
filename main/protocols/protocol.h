@@ -72,6 +72,8 @@ public:
     virtual void SendStartListening(ListeningMode mode);
     virtual void SendStopListening();
     virtual void SendAbortSpeaking(AbortReason reason);
+    // Abo: un aviso al computador aunque no haya conversación abierta (toques de la pantalla). Sin efecto fuera del USB.
+    virtual void SendAboEvento(const std::string& text) {}
     virtual void SendMcpMessage(const std::string& message);
     // Abo: en reposo, mandar el audio del micrófono al puente (que solo busca «oye Abo»), sin conversación abierta
     virtual void SetVigilia(bool enabled) {}
@@ -92,8 +94,6 @@ protected:
     std::chrono::time_point<std::chrono::steady_clock> last_incoming_time_;
 
     virtual bool SendText(const std::string& text) = 0;
-    // Abo: un aviso al computador aunque no haya conversación abierta (toques de la pantalla). Sin efecto fuera del USB.
-    virtual void SendAboEvento(const std::string& text) {}
     virtual void SetError(const std::string& message);
     virtual bool IsTimeout() const;
 };
