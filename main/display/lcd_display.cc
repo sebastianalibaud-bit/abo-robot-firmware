@@ -43,9 +43,16 @@ void LcdDisplay::InitializeLcdThemes() {
 
     // dark theme
     auto dark_theme = new LvglTheme("dark");
+#if CONFIG_ABO_USB_PROTOCOL
+    // Abo: el mismo fondo del panel de la ventana de Abo (COL_PANEL = rgb(24, 27, 31))
+    dark_theme->set_background_color(lv_color_hex(0x181B1F));
+    dark_theme->set_text_color(lv_color_hex(0xECEAE3));
+    dark_theme->set_chat_background_color(lv_color_hex(0x181B1F));
+#else
     dark_theme->set_background_color(lv_color_hex(0x000000));           //rgb(0, 0, 0)
     dark_theme->set_text_color(lv_color_hex(0xFFFFFF));                 //rgb(255, 255, 255)
     dark_theme->set_chat_background_color(lv_color_hex(0x1F1F1F));      //rgb(31, 31, 31)
+#endif
     dark_theme->set_user_bubble_color(lv_color_hex(0x00FF00));          //rgb(0, 128, 0)
     dark_theme->set_assistant_bubble_color(lv_color_hex(0x222222));     //rgb(34, 34, 34)
     dark_theme->set_system_bubble_color(lv_color_hex(0x000000));        //rgb(0, 0, 0)
@@ -71,7 +78,11 @@ LcdDisplay::LcdDisplay(esp_lcd_panel_io_handle_t panel_io, esp_lcd_panel_handle_
 
     // Load theme from settings
     Settings settings("display", false);
+#if CONFIG_ABO_USB_PROTOCOL
+    std::string theme_name = settings.GetString("theme", "dark");   // Abo: fondo oscuro, como su ventana
+#else
     std::string theme_name = settings.GetString("theme", "light");
+#endif
     current_theme_ = LvglThemeManager::GetInstance().GetTheme(theme_name);
 
     // Create a timer to hide the preview image
@@ -822,6 +833,18 @@ void LcdDisplay::SetupUI() {
     lv_label_set_long_mode(chat_message_label_, LV_LABEL_LONG_WRAP); // 设置为自动换行模式
     lv_obj_set_style_text_align(chat_message_label_, LV_TEXT_ALIGN_CENTER, 0); // 设置文本居中对齐
     lv_obj_set_style_text_color(chat_message_label_, lvgl_theme->text_color(), 0);
+
+#if CONFIG_ABO_USB_PROTOCOL
+    // Abo: la pantalla es redonda. La cara va arriba, pegada a la barra de estado, y el texto justo debajo,
+    // angosto y con 3 líneas como máximo, para que no se pierda por los bordes curvos de abajo.
+    lv_obj_set_flex_align(content_, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_row(content_, 0, 0);
+    lv_obj_set_width(chat_message_label_, width_ * 0.62);
+    // la barra de estado, más abajo: arriba el círculo es muy angosto y el texto se cortaba
+    lv_obj_set_style_pad_top(status_bar_, 10, 0);
+    lv_obj_set_height(chat_message_label_, lv_font_get_line_height(text_font) * 3);
+    lv_label_set_long_mode(chat_message_label_, LV_LABEL_LONG_DOT);
+#endif
 
     /* Status bar */
     network_label_ = lv_label_create(status_bar_);

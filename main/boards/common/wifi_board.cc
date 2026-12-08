@@ -122,6 +122,9 @@ NetworkInterface* WifiBoard::GetNetwork() {
 }
 
 const char* WifiBoard::GetNetworkStateIcon() {
+#if CONFIG_ABO_USB_PROTOCOL
+    return "";   // Abo: conversa por el cable USB, el WiFi no se usa
+#endif
     if (wifi_config_mode_) {
         return FONT_AWESOME_WIFI;
     }

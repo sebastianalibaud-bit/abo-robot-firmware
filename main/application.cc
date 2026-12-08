@@ -22,6 +22,11 @@
 
 #define TAG "Application"
 
+#if CONFIG_ABO_USB_PROTOCOL
+// Abo: está mostrando la cara de «pensando» (entre que entendió la frase y que empieza a responder)
+static bool abo_pensando = false;
+#endif
+
 
 static const char* const STATE_STRINGS[] = {
     "unknown",
@@ -481,6 +486,12 @@ void Application::Start() {
                     ESP_LOGI(TAG, "<< %s", text->valuestring);
                     Schedule([this, display, message = std::string(text->valuestring)]() {
                         display->SetChatMessage("assistant", message.c_str());
+#if CONFIG_ABO_USB_PROTOCOL
+                        if (abo_pensando) {            // Abo: empezó a responder y el modelo no mandó una emoción
+                            abo_pensando = false;
+                            display->SetEmotion("neutral");
+                        }
+#endif
                     });
                 }
             }
@@ -490,6 +501,10 @@ void Application::Start() {
                 ESP_LOGI(TAG, ">> %s", text->valuestring);
                 Schedule([this, display, message = std::string(text->valuestring)]() {
                     display->SetChatMessage("user", message.c_str());
+#if CONFIG_ABO_USB_PROTOCOL
+                    display->SetEmotion("thinking");   // Abo: ya entendió; piensa hasta que empiece a responder
+                    abo_pensando = true;
+#endif
                 });
             }
         } else if (strcmp(type->valuestring, "llm") == 0) {
@@ -497,6 +512,9 @@ void Application::Start() {
             if (cJSON_IsString(emotion)) {
                 Schedule([this, display, emotion_str = std::string(emotion->valuestring)]() {
                     display->SetEmotion(emotion_str.c_str());
+#if CONFIG_ABO_USB_PROTOCOL
+                    abo_pensando = false;
+#endif
                 });
             }
         } else if (strcmp(type->valuestring, "mcp") == 0) {
@@ -727,7 +745,12 @@ void Application::SetDeviceState(DeviceState state) {
             break;
         case kDeviceStateListening:
             display->SetStatus(Lang::Strings::LISTENING);
+#if CONFIG_ABO_USB_PROTOCOL
+            display->SetEmotion("abo_escucha");    // Abo con el micrófono verde: te está escuchando
+            abo_pensando = false;
+#else
             display->SetEmotion("neutral");
+#endif
 
 #if CONFIG_ABO_USB_PROTOCOL
             // Abo: venía de reposo con el micrófono andando: igual hay que avisar que empieza a escuchar
