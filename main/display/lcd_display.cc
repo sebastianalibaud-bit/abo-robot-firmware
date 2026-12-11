@@ -979,7 +979,7 @@ void LcdDisplay::SetAboAnillo(int milesimas, uint32_t color) {
 //   a arco     {"k":"a","x","y","r":radio,"w":grosor,"v":0-1000,"c":color,"bg":color del riel,"ini":grados,"lar":grados}
 //   b barra    {"k":"b","x","y","w","h","v":0-1000,"c":color,"bg":color,"br":1 con brillo que la recorre}
 //   i imagen   {"k":"i","x","y","n":"abo_mini","n2":"abo_mini_c" (pestañea con esta),"o":opacidad,"z":escala (256 = 1)}
-//   v Abo viva {"k":"v","x","y","h":"normal|atenta|piensa|sueno|dormida|curiosa","lb":1 (libre: juega sola seguido),
+//   v Abo viva {"k":"v","x","y","h":"normal|atenta|piensa|sueno|dormida|curiosa","lb":1 (libre: juega sola seguido), "z":422 (grande, a toda la pantalla; el cuerpo grande está dibujado a esa escala),
 //               "n":"loving" (una cara fija en vez de la viva), "an":"guino|lados|ronda|pregunta|sorpresa|bizca|juega|arriba|desconfia"}
 //              El robot le mueve los ojos solo: el computador da el ánimo y, con "ag", le pide un número.
 // Animaciones nuevas: "cae" (cualquier pieza: gotas) y "sube" (un texto largo que pasa de abajo hacia arriba).
@@ -1134,8 +1134,9 @@ struct AboViva {
     uint32_t t_parp; uint32_t parp_ini; uint32_t t_mirada; uint32_t t_num; uint32_t num_ini;
     int num;
     int ult[2][4]; int ult_cuerpo[2];
+    int z; const lv_image_dsc_t* cuerpos[2];      // la escala (256 = normal) y el cuerpo normal y el grande
 };
-const int kVivaCX = 120, kVivaCY = 96;            // el centro del cuerpo dentro de su caja (240 x 192)
+const int kVivaCX = 120, kVivaCY = 120;           // el centro del cuerpo dentro de su caja (240 x 240)
 const int kOjoDX[2] = { -24, 23 }, kOjoDY = 17, kOjoW = 33, kOjoH = 42;
 
 int Azar(int desde, int hasta) { return desde + (int)(esp_random() % (uint32_t)(hasta - desde + 1)); }
@@ -1231,20 +1232,21 @@ void AboVivaTic(lv_timer_t* reloj) {
     }
     // respira: sube y baja apenas (dormida, más hondo y más lento)
     int resp = (v->humor == H_DORMIDA ? 3 : 2) * Seno((int)(ahora % 5200) * 360 / 5200) / 32767;
-    int gx = v->cur[V_GX] * 3 / 64, gy = v->cur[V_GY] * 3 / 64;      // el cuerpo es angosto: la mirada llega hasta 12 píxeles
+    const int S = v->z;
+    int gx = v->cur[V_GX] * 3 / 64 * S / 256, gy = v->cur[V_GY] * 3 / 64 * S / 256;      // el cuerpo es angosto: la mirada llega hasta 12 píxeles
     int cx = kVivaCX + gx / 6, cy = kVivaCY + resp + gy / 8;       // el cuerpo acompaña un poquito a la mirada
     if (cx != v->ult_cuerpo[0] || cy != v->ult_cuerpo[1]) {
         v->ult_cuerpo[0] = cx; v->ult_cuerpo[1] = cy;
         lv_obj_set_pos(v->cuerpo, cx - lv_obj_get_width(v->cuerpo) / 2, cy - lv_obj_get_height(v->cuerpo) / 2);
-        if (v->signo != nullptr) lv_obj_set_pos(v->signo, cx + 62, cy - 58);
+        if (v->signo != nullptr) lv_obj_set_pos(v->signo, cx + 62 * S / 256, cy - 58 * S / 256);
     }
     for (int i = 0; i < 2; i++) {
         int lado = i == 0 ? -1 : 1;
-        int w = kOjoW * v->cur[V_WI + i] / 1000;
-        int h = kOjoH * v->cur[V_HI + i] / 1000 * parp / 1000;
-        if (h < 4) h = 4;
-        int x = cx + kOjoDX[i] + gx - lado * v->cur[V_CONV] / 16 - w / 2;
-        int y = cy + kOjoDY + gy - h / 2;
+        int w = kOjoW * v->cur[V_WI + i] / 1000 * S / 256;
+        int h = kOjoH * v->cur[V_HI + i] / 1000 * parp / 1000 * S / 256;
+        if (h < 4 * S / 256) h = 4 * S / 256;
+        int x = cx + (kOjoDX[i] * S + (i == 0 ? -128 : 128)) / 256 + gx - lado * v->cur[V_CONV] * S / 4096 - w / 2;
+        int y = cy + kOjoDY * S / 256 + gy - h / 2;
         if (x != v->ult[i][0] || y != v->ult[i][1] || w != v->ult[i][2] || h != v->ult[i][3]) {
             v->ult[i][0] = x; v->ult[i][1] = y; v->ult[i][2] = w; v->ult[i][3] = h;
             lv_obj_set_pos(v->ojo[i], x, y);
@@ -1271,6 +1273,15 @@ void AboVivaPoner(AboViva* v, const cJSON* e, const lv_image_dsc_t* cara) {
     if (humor != v->humor) { v->humor = humor; v->t_mirada = lv_tick_get(); }
     bool libre = AboNum(e, "lb", 0) != 0;
     if (libre != v->libre) { v->libre = libre; v->t_num = lv_tick_get() + (uint32_t)(libre ? 1500 : 12000); }
+    int z = AboNum(e, "z", 256);
+    if (z != v->z) {                              // otra escala: el cuerpo que corresponde y todo se recalcula
+        v->z = z;
+        lv_image_set_src(v->cuerpo, v->cuerpos[z > 300 && v->cuerpos[1] != nullptr ? 1 : 0]);
+        lv_obj_update_layout(v->cuerpo);
+        lv_image_set_scale(v->cara, z);
+        v->ult_cuerpo[0] = -999;
+        v->ult[0][0] = v->ult[1][0] = -999;
+    }
     bool estatica = cara != nullptr;
     if (estatica) lv_image_set_src(v->cara, cara);
     if (estatica != v->estatica || estatica) {
@@ -1290,13 +1301,14 @@ void AboVivaPoner(AboViva* v, const cJSON* e, const lv_image_dsc_t* cara) {
         }
     }
 }
-std::shared_ptr<AboViva> AboVivaCrear(lv_obj_t* panel, const lv_image_dsc_t* cuerpo, const lv_font_t* letra) {
+std::shared_ptr<AboViva> AboVivaCrear(lv_obj_t* panel, const lv_image_dsc_t* cuerpo, const lv_image_dsc_t* grande, const lv_font_t* letra) {
     auto v = std::make_shared<AboViva>();
     memset(v.get(), 0, sizeof(AboViva));
     v->panel = panel;
     v->caja = lv_obj_create(panel);
     lv_obj_remove_style_all(v->caja);
-    lv_obj_set_size(v->caja, 240, 192);
+    lv_obj_set_size(v->caja, 240, 240);
+    v->z = 256; v->cuerpos[0] = cuerpo; v->cuerpos[1] = grande;
     lv_obj_remove_flag(v->caja, LV_OBJ_FLAG_SCROLLABLE);
     v->cuerpo = lv_image_create(v->caja);
     lv_image_set_src(v->cuerpo, cuerpo);
@@ -1314,7 +1326,6 @@ std::shared_ptr<AboViva> AboVivaCrear(lv_obj_t* panel, const lv_image_dsc_t* cue
     lv_obj_add_flag(v->signo, LV_OBJ_FLAG_HIDDEN);
     v->cara = lv_image_create(v->caja);
     lv_obj_center(v->cara);
-    lv_obj_set_pos(v->cara, 0, kVivaCY - 96);
     lv_obj_add_flag(v->cara, LV_OBJ_FLAG_HIDDEN);
     v->num = N_NADA;
     v->ult_cuerpo[0] = -999;
@@ -1556,7 +1567,8 @@ void LcdDisplay::AboCrearPieza(const void* pieza_v) {
             auto caras = static_cast<LvglTheme*>(current_theme_)->emoji_collection();
             auto cuerpo = caras != nullptr ? caras->GetEmojiImage("abo_cuerpo") : nullptr;
             if (cuerpo == nullptr) return;
-            auto viva = AboVivaCrear(abo_panel_, cuerpo->image_dsc(), AboFuente(28, normal));
+            auto grande = caras->GetEmojiImage("abo_cuerpo_g");
+            auto viva = AboVivaCrear(abo_panel_, cuerpo->image_dsc(), grande != nullptr ? grande->image_dsc() : nullptr, AboFuente(28, normal));
             p.obj = viva->caja;
             p.viva = viva.get();
             abo_vivas_.push_back(viva);
