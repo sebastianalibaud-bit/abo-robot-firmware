@@ -979,7 +979,7 @@ void LcdDisplay::SetAboAnillo(int milesimas, uint32_t color) {
 //   a arco     {"k":"a","x","y","r":radio,"w":grosor,"v":0-1000,"c":color,"bg":color del riel,"ini":grados,"lar":grados}
 //   b barra    {"k":"b","x","y","w","h","v":0-1000,"c":color,"bg":color,"br":1 con brillo que la recorre}
 //   i imagen   {"k":"i","x","y","n":"abo_mini","n2":"abo_mini_c" (pestañea con esta),"o":opacidad,"z":escala (256 = 1)}
-//   v Abo viva {"k":"v","x","y","h":"normal|atenta|piensa|sueno|dormida|curiosa","lb":1 (libre: juega sola seguido), "z":333 (mediana) o 422 (a toda la pantalla): hay un cuerpo y caras h_/g_ dibujados a cada escala,
+//   v Abo viva {"k":"v","x","y","h":"normal|atenta|piensa|sueno|dormida|curiosa","lb":1 (libre: juega sola seguido), "ac":"paraguas|bufanda|lentes" (un accesorio encima, que se mueve con ella), "so":1 (sin ojos: los tapan los lentes), "z":333 (mediana) o 422 (a toda la pantalla): hay un cuerpo y caras h_/g_ dibujados a cada escala,
 //               "n":"loving" (una cara fija en vez de la viva), "an":"guino|lados|ronda|pregunta|sorpresa|bizca|juega|arriba|desconfia"}
 //              El robot le mueve los ojos solo: el computador da el ánimo y, con "ag", le pide un número.
 // Animaciones nuevas: "cae" (cualquier pieza: gotas) y "sube" (un texto largo que pasa de abajo hacia arriba).
@@ -1134,6 +1134,7 @@ struct AboViva {
     uint32_t t_parp; uint32_t parp_ini; uint32_t t_mirada; uint32_t t_num; uint32_t num_ini;
     int num;
     int ult[2][4]; int ult_cuerpo[2];
+    lv_obj_t* acc; bool sin_ojos;                 // el accesorio puesto encima (paraguas, lentes) y si tapa los ojos
     int z; const lv_image_dsc_t* cuerpos[3];      // la escala (256 = normal) y el cuerpo normal, el mediano y el grande
 };
 const int kVivaCX = 120, kVivaCY = 120;           // el centro del cuerpo dentro de su caja (240 x 240)
@@ -1243,6 +1244,7 @@ void AboVivaTic(lv_timer_t* reloj) {
         v->ult_cuerpo[0] = cx; v->ult_cuerpo[1] = cy;
         lv_obj_set_pos(v->cuerpo, cx - lv_obj_get_width(v->cuerpo) / 2, cy - lv_obj_get_height(v->cuerpo) / 2);
         if (v->signo != nullptr) lv_obj_set_pos(v->signo, cx + 62 * S / 256, cy - 58 * S / 256);
+        lv_obj_set_pos(v->acc, cx - 120, cy - 120);          // el accesorio va pegado al cuerpo (mismo lienzo de 240)
     }
     for (int i = 0; i < 2; i++) {
         int lado = i == 0 ? -1 : 1;
@@ -1269,7 +1271,7 @@ bool AboVivaGesto(AboViva* v, const char* nombre) {
     }
     return false;
 }
-void AboVivaPoner(AboViva* v, const cJSON* e, const lv_image_dsc_t* cara, int escala_cara) {
+void AboVivaPoner(AboViva* v, const cJSON* e, const lv_image_dsc_t* cara, int escala_cara, const lv_image_dsc_t* acc) {
     // el ánimo, si está libre para jugar y, si viene una cara fija ("n"), esa en vez de la viva
     const char* h = AboTxt(e, "h", "");
     int humor = strcmp(h, "atenta") == 0 ? H_ATENTA : strcmp(h, "piensa") == 0 ? H_PIENSA : strcmp(h, "sueno") == 0 ? H_SUENO
@@ -1288,22 +1290,18 @@ void AboVivaPoner(AboViva* v, const cJSON* e, const lv_image_dsc_t* cara, int es
     }
     bool estatica = cara != nullptr;
     if (estatica) { lv_image_set_src(v->cara, cara); lv_image_set_scale(v->cara, escala_cara); }
-    if (estatica != v->estatica || estatica) {
-        v->estatica = estatica;
-        if (estatica) {
-            lv_obj_remove_flag(v->cara, LV_OBJ_FLAG_HIDDEN);
-            lv_obj_add_flag(v->cuerpo, LV_OBJ_FLAG_HIDDEN);
-            lv_obj_add_flag(v->ojo[0], LV_OBJ_FLAG_HIDDEN);
-            lv_obj_add_flag(v->ojo[1], LV_OBJ_FLAG_HIDDEN);
-            if (v->signo != nullptr) lv_obj_add_flag(v->signo, LV_OBJ_FLAG_HIDDEN);
-            v->num = N_NADA;
-        } else {
-            lv_obj_add_flag(v->cara, LV_OBJ_FLAG_HIDDEN);
-            lv_obj_remove_flag(v->cuerpo, LV_OBJ_FLAG_HIDDEN);
-            lv_obj_remove_flag(v->ojo[0], LV_OBJ_FLAG_HIDDEN);
-            lv_obj_remove_flag(v->ojo[1], LV_OBJ_FLAG_HIDDEN);
-        }
-    }
+    if (estatica && !v->estatica) v->num = N_NADA;
+    v->estatica = estatica;
+    v->sin_ojos = AboNum(e, "so", 0) != 0;
+    auto ver = [](lv_obj_t* o, bool si) { if (si) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN); };
+    bool hay_acc = !estatica && acc != nullptr;
+    if (hay_acc) lv_image_set_src(v->acc, acc);
+    ver(v->cara, estatica);
+    ver(v->cuerpo, !estatica);
+    ver(v->ojo[0], !estatica && !v->sin_ojos);
+    ver(v->ojo[1], !estatica && !v->sin_ojos);
+    ver(v->acc, hay_acc);
+    if (estatica && v->signo != nullptr) lv_obj_add_flag(v->signo, LV_OBJ_FLAG_HIDDEN);
 }
 std::shared_ptr<AboViva> AboVivaCrear(lv_obj_t* panel, const lv_image_dsc_t* cuerpo, const lv_image_dsc_t* mediano, const lv_image_dsc_t* grande, const lv_font_t* letra) {
     auto v = std::make_shared<AboViva>();
@@ -1323,6 +1321,8 @@ std::shared_ptr<AboViva> AboVivaCrear(lv_obj_t* panel, const lv_image_dsc_t* cue
         lv_obj_set_style_bg_opa(v->ojo[i], LV_OPA_COVER, 0);
         lv_obj_remove_flag(v->ojo[i], LV_OBJ_FLAG_CLICKABLE);
     }
+    v->acc = lv_image_create(v->caja);
+    lv_obj_add_flag(v->acc, LV_OBJ_FLAG_HIDDEN);
     v->signo = lv_label_create(v->caja);
     lv_obj_set_style_text_font(v->signo, letra, 0);
     lv_obj_set_style_text_color(v->signo, lv_color_hex(0x5BC8F5), 0);
@@ -1446,7 +1446,11 @@ void LcdDisplay::AboActualizarPieza(AboPieza& p, const void* pieza_v, bool nueva
             if (imagen == nullptr && z >= 300) imagen = caras->GetEmojiImage(("h_" + nombre).c_str());
             if (imagen == nullptr) { imagen = caras->GetEmojiImage(fija); escala_cara = z; }
         }
-        AboVivaPoner(static_cast<AboViva*>(p.viva), e, imagen != nullptr ? imagen->image_dsc() : nullptr, escala_cara);
+        const char* ac = AboTxt(e, "ac", "");
+        const LvglImage* acc = nullptr;
+        if (ac[0] != 0 && caras != nullptr && z >= 300) acc = caras->GetEmojiImage((std::string("acc_") + ac + (z >= 400 ? "_g" : "_m")).c_str());
+        AboVivaPoner(static_cast<AboViva*>(p.viva), e, imagen != nullptr ? imagen->image_dsc() : nullptr, escala_cara,
+                     acc != nullptr ? acc->image_dsc() : nullptr);
         lv_obj_align(p.obj, LV_ALIGN_CENTER, x - width_ / 2, y - height_ / 2);
     }
     if (AboNum(e, "oc", 0)) lv_obj_add_flag(p.obj, LV_OBJ_FLAG_HIDDEN);
