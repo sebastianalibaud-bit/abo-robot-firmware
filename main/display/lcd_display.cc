@@ -1231,10 +1231,14 @@ void AboVivaTic(lv_timer_t* reloj) {
         else v->cur[i] += falta * suavidad / 16;
     }
     // respira: sube y baja apenas (dormida, más hondo y más lento)
-    int resp = (v->humor == H_DORMIDA ? 3 : 2) * Seno((int)(ahora % 5200) * 360 / 5200) / 32767;
+    // El cuerpo se mece todo el tiempo: sube y baja (más hondo y lento dormida) y se ladea apenas, a otro compás,
+    // para que la silueta no se quede quieta entre un gesto y otro.
+    int periodo = v->humor == H_DORMIDA ? 4600 : 2800;
+    int resp = (v->humor == H_DORMIDA ? 5 : 4) * v->z / 256 * Seno((int)(ahora % periodo) * 360 / periodo) / 32767;
+    int mece = v->humor == H_DORMIDA ? 0 : 3 * v->z / 256 * Seno((int)(ahora % 4300) * 360 / 4300) / 32767;
     const int S = v->z;
     int gx = v->cur[V_GX] * 3 / 64 * S / 256, gy = v->cur[V_GY] * 3 / 64 * S / 256;      // el cuerpo es angosto: la mirada llega hasta 12 píxeles
-    int cx = kVivaCX + gx / 6, cy = kVivaCY + resp + gy / 8;       // el cuerpo acompaña un poquito a la mirada
+    int cx = kVivaCX + mece + gx / 3, cy = kVivaCY + resp + gy / 4;       // y acompaña a la mirada
     if (cx != v->ult_cuerpo[0] || cy != v->ult_cuerpo[1]) {
         v->ult_cuerpo[0] = cx; v->ult_cuerpo[1] = cy;
         lv_obj_set_pos(v->cuerpo, cx - lv_obj_get_width(v->cuerpo) / 2, cy - lv_obj_get_height(v->cuerpo) / 2);
