@@ -33,12 +33,13 @@ protected:
     // Abo: la pantalla descrita desde el computador (ver SetAboPantalla)
     struct AboParpadeo { lv_obj_t* obj; const void* abierta; const void* cerrada; bool cerrado; };
     // valor: lo último mostrado (barra, arco, o la huella de la imagen); gesto: el último "ag" animado
-    struct AboPieza { char tipo; lv_obj_t* obj; int valor; int gesto; AboParpadeo* par; };
+    struct AboPieza { char tipo; lv_obj_t* obj; int valor; int gesto; AboParpadeo* par; void* viva; };
     lv_obj_t* abo_panel_ = nullptr;
     std::string abo_panel_id_;
     std::vector<AboPieza> abo_piezas_;
     std::vector<std::unique_ptr<lv_point_precise_t[]>> abo_puntos_;
     std::vector<std::unique_ptr<AboParpadeo>> abo_parpadeos_;
+    std::vector<std::shared_ptr<void>> abo_vivas_;      // las caras vivas (pieza "v"): cada una con su reloj
     void AboCrearPieza(const void* pieza);
     void AboActualizarPieza(AboPieza& p, const void* pieza, bool nueva);
     std::unique_ptr<LvglGif> gif_controller_ = nullptr;

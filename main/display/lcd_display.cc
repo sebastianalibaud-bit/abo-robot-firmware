@@ -12,6 +12,8 @@
 #include <esp_err.h>
 #include <esp_lvgl_port.h>
 #include <esp_psram.h>
+#include <esp_random.h>
+#include <memory>
 #include <cstring>
 
 #include "board.h"
@@ -977,6 +979,10 @@ void LcdDisplay::SetAboAnillo(int milesimas, uint32_t color) {
 //   a arco     {"k":"a","x","y","r":radio,"w":grosor,"v":0-1000,"c":color,"bg":color del riel,"ini":grados,"lar":grados}
 //   b barra    {"k":"b","x","y","w","h","v":0-1000,"c":color,"bg":color,"br":1 con brillo que la recorre}
 //   i imagen   {"k":"i","x","y","n":"abo_mini","n2":"abo_mini_c" (pestañea con esta),"o":opacidad,"z":escala (256 = 1)}
+//   v Abo viva {"k":"v","x","y","h":"normal|atenta|piensa|sueno|dormida|curiosa","lb":1 (libre: juega sola seguido),
+//               "n":"loving" (una cara fija en vez de la viva), "an":"guino|lados|ronda|pregunta|sorpresa|bizca|juega|arriba|desconfia"}
+//              El robot le mueve los ojos solo: el computador da el ánimo y, con "ag", le pide un número.
+// Animaciones nuevas: "cae" (cualquier pieza: gotas) y "sube" (un texto largo que pasa de abajo hacia arriba).
 // Comunes: "oc":1 oculta la pieza; "an" la anima: flota, late, gira (arcos), entra, asoma, salta, tiembla y, solo
 // imágenes, baila, respira y crece. "ag": un número; cada vez que cambia, la pieza corta lo que hacía y repite "an"
 // (así el computador le pide un gesto a una pieza que ya está en pantalla).
@@ -1075,6 +1081,24 @@ void AboAnimar(lv_obj_t* obj, const char* cual, char tipo) {
         lv_anim_set_values(&a, 90, 256);
         lv_anim_set_duration(&a, 460);
         lv_anim_set_path_cb(&a, lv_anim_path_overshoot);
+    } else if (strcmp(cual, "cae") == 0) {              // cae de arriba a abajo sin parar: las gotas de lluvia
+        lv_obj_update_layout(obj);
+        int x = lv_obj_get_x(obj);
+        lv_anim_set_exec_cb(&a, [](void* o, int32_t v) { lv_obj_set_style_translate_y(static_cast<lv_obj_t*>(o), v, 0); });
+        lv_anim_set_values(&a, 0, 262);
+        lv_anim_set_duration(&a, 620 + (uint32_t)(x * 53 % 420));
+        lv_anim_set_delay(&a, (uint32_t)(x * 97 % 700));
+        lv_anim_set_repeat_delay(&a, (uint32_t)(x * 31 % 260));
+        lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
+    } else if (strcmp(cual, "sube") == 0 && tipo == 't') {     // un texto largo que pasa de abajo hacia arriba, y vuelve a empezar
+        lv_obj_update_layout(obj);
+        int arriba = lv_obj_get_y(obj), alto = lv_obj_get_height(obj);
+        int desde = 238 - arriba, hasta = 50 - (arriba + alto);
+        lv_anim_set_exec_cb(&a, [](void* o, int32_t v) { lv_obj_set_style_translate_y(static_cast<lv_obj_t*>(o), v, 0); });
+        lv_anim_set_values(&a, desde, hasta);
+        lv_anim_set_duration(&a, (uint32_t)(desde - hasta) * 1000 / 24);       // 24 píxeles por segundo
+        lv_anim_set_repeat_delay(&a, 500);
+        lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
     } else {
         return;
     }
@@ -1090,6 +1114,216 @@ void AboDetener(lv_obj_t* obj, char tipo, int opacidad, int escala) {
         lv_image_set_rotation(obj, 0);
         lv_image_set_scale(obj, escala);
     }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Abo viva (pieza "v"): el cuerpo es una imagen sin ojos y los ojos son dos piezas aparte que el robot mueve solo,
+// a 30 cuadros por segundo: pestañea a destiempo, mira para los lados, se queda pensando, juega. El computador solo
+// le dice el ánimo ("h"), si está libre para jugar ("lb") y, cuando quiere, un número ("an" + "ag").
+// Todo se calcula con metas y un acercamiento suave: nada salta de un cuadro al otro.
+enum { V_GX, V_GY, V_HI, V_HD, V_WI, V_WD, V_CONV, V_N };          // mirada x, y; alto y ancho de cada ojo (‰); bizquera
+enum { H_NORMAL, H_ATENTA, H_PIENSA, H_SUENO, H_DORMIDA, H_CURIOSA };
+enum { N_NADA = -1, N_GUINO, N_LADOS, N_RONDA, N_PREGUNTA, N_SORPRESA, N_BIZCA, N_JUEGA, N_ARRIBA, N_DESCONFIA, N_TOTAL };
+const int kVivaDura[N_TOTAL] = { 460, 2700, 1900, 2600, 1400, 1700, 3800, 2000, 2200 };
+const char* const kVivaNombre[N_TOTAL] = { "guino", "lados", "ronda", "pregunta", "sorpresa", "bizca", "juega", "arriba", "desconfia" };
+struct AboViva {
+    lv_obj_t* panel; lv_obj_t* caja; lv_obj_t* cuerpo; lv_obj_t* ojo[2]; lv_obj_t* cara; lv_obj_t* signo;
+    lv_timer_t* reloj;
+    int cur[V_N]; int tgt[V_N];           // de píxeles x16 (mirada, bizquera) y milésimas (tamaños)
+    int humor; bool libre; bool estatica;
+    uint32_t t_parp; uint32_t parp_ini; uint32_t t_mirada; uint32_t t_num; uint32_t num_ini;
+    int num;
+    int ult[2][4]; int ult_cuerpo[2];
+};
+const int kVivaCX = 120, kVivaCY = 96;            // el centro del cuerpo dentro de su caja (240 x 192)
+const int kOjoDX[2] = { -24, 23 }, kOjoDY = 17, kOjoW = 33, kOjoH = 42;
+
+int Azar(int desde, int hasta) { return desde + (int)(esp_random() % (uint32_t)(hasta - desde + 1)); }
+int Seno(int grados) { return (int)lv_trigo_sin((int16_t)(grados % 360)); }      // de -32767 a 32767
+
+void AboVivaMirada(AboViva* v, uint32_t ahora) {
+    // A dónde mira cuando nadie le pide nada, según el ánimo
+    int gx = 0, gy = 0, espera = Azar(700, 2600);
+    switch (v->humor) {
+        case H_ATENTA:  gx = Azar(-3, 3); gy = Azar(-2, 1); espera = Azar(900, 2200); break;
+        case H_PIENSA:  { int cual = Azar(0, 3); gx = cual == 0 ? 11 : cual == 1 ? -10 : cual == 2 ? 6 : 13; gy = cual == 2 ? -12 : -9; espera = Azar(900, 2400); break; }
+        case H_SUENO:   gx = Azar(-4, 4); gy = Azar(3, 7); espera = Azar(1800, 4200); break;
+        case H_DORMIDA: gx = 0; gy = 7; espera = 4000; break;
+        case H_CURIOSA: gx = Azar(0, 1) ? Azar(9, 16) : -Azar(9, 16); gy = Azar(-6, 2); espera = Azar(800, 1900); break;
+        default:
+            if (Azar(0, 99) < 45) { gx = Azar(-4, 4); gy = Azar(-2, 2); }           // al frente, con un temblorcito
+            else { gx = Azar(-17, 17); gy = Azar(-9, 6); espera = Azar(500, 1700); }  // una mirada a otra parte
+            break;
+    }
+    v->tgt[V_GX] = gx * 16; v->tgt[V_GY] = gy * 16;
+    v->t_mirada = ahora + espera;
+}
+void AboVivaBase(AboViva* v) {
+    // El tamaño de los ojos en reposo, según el ánimo
+    int hi = 1000, hd = 1000, w = 1000;
+    switch (v->humor) {
+        case H_ATENTA:  hi = hd = 1090; w = 1040; break;
+        case H_PIENSA:  hi = hd = 900; break;
+        case H_SUENO:   hi = hd = 520; break;
+        case H_DORMIDA: hi = hd = 95; w = 1040; break;
+        case H_CURIOSA: hi = 870; hd = 1130; break;
+        default: break;
+    }
+    v->tgt[V_HI] = hi; v->tgt[V_HD] = hd; v->tgt[V_WI] = v->tgt[V_WD] = w; v->tgt[V_CONV] = 0;
+}
+void AboVivaNumero(AboViva* v, int cual, uint32_t ahora) {
+    if (v->signo != nullptr) lv_obj_add_flag(v->signo, LV_OBJ_FLAG_HIDDEN);
+    v->num = cual; v->num_ini = ahora;
+}
+void AboVivaTic(lv_timer_t* reloj) {
+    auto v = static_cast<AboViva*>(lv_timer_get_user_data(reloj));
+    if (v->estatica || lv_obj_has_flag(v->panel, LV_OBJ_FLAG_HIDDEN) || lv_obj_has_flag(v->caja, LV_OBJ_FLAG_HIDDEN)) return;
+    uint32_t ahora = lv_tick_get();
+    int suavidad = 5;                                   // de 16: cuánto se acerca a la meta en cada cuadro
+    if (v->num != N_NADA) {
+        int e = (int)(ahora - v->num_ini);
+        AboVivaBase(v);
+        switch (v->num) {
+            case N_GUINO:     v->tgt[V_HD] = e < 300 ? 70 : 1000; v->tgt[V_HI] = 1060; suavidad = 8; break;
+            case N_LADOS:     v->tgt[V_GX] = (e < 950 ? -17 : e < 2000 ? 17 : 0) * 16; v->tgt[V_GY] = -16; break;
+            case N_RONDA:     v->tgt[V_GX] = 16 * Seno(e * 360 / 950 + 90) / 2048; v->tgt[V_GY] = 9 * Seno(e * 360 / 950) / 2048; suavidad = 9; break;
+            case N_PREGUNTA:  v->tgt[V_GX] = -9 * 16; v->tgt[V_GY] = -10 * 16; v->tgt[V_HI] = 780; v->tgt[V_HD] = 1160;
+                              if (v->signo != nullptr && e > 250) lv_obj_remove_flag(v->signo, LV_OBJ_FLAG_HIDDEN);
+                              break;
+            case N_SORPRESA:  if (e < 950) { v->tgt[V_HI] = v->tgt[V_HD] = 1230; v->tgt[V_WI] = v->tgt[V_WD] = 1150; v->tgt[V_GY] = -32; v->tgt[V_GX] = 0; }
+                              suavidad = 9; break;
+            case N_BIZCA:     if (e < 1300) { v->tgt[V_CONV] = 9 * 16; v->tgt[V_GY] = 3 * 16; v->tgt[V_GX] = 0; v->tgt[V_HI] = v->tgt[V_HD] = 940; } break;
+            case N_JUEGA:     {   // sigue con la vista una pelotita que rebota
+                              int rebote = Seno(e * 360 / 640); if (rebote < 0) rebote = -rebote;
+                              v->tgt[V_GX] = 17 * Seno(e * 360 / 1280) / 2048; v->tgt[V_GY] = 4 * 16 - 13 * rebote / 2048;
+                              v->tgt[V_HI] = v->tgt[V_HD] = 1060; suavidad = 9; break; }
+            case N_ARRIBA:    v->tgt[V_GY] = -12 * 16; v->tgt[V_GX] = (e < 900 ? -6 : 9) * 16; v->tgt[V_HI] = v->tgt[V_HD] = 1050; break;
+            case N_DESCONFIA: v->tgt[V_HI] = v->tgt[V_HD] = 420; v->tgt[V_GX] = (e < 1000 ? 14 : -14) * 16; v->tgt[V_GY] = 16; break;
+        }
+        if (e >= kVivaDura[v->num]) {
+            AboVivaNumero(v, N_NADA, ahora);
+            AboVivaBase(v);
+            v->t_mirada = ahora;
+        }
+    } else {
+        AboVivaBase(v);
+        if ((int32_t)(ahora - v->t_mirada) >= 0) AboVivaMirada(v, ahora);
+        if (v->humor != H_DORMIDA && v->humor != H_SUENO && (int32_t)(ahora - v->t_num) >= 0) {
+            // por su cuenta: un número cada tanto; libre (a pantalla completa) juega mucho más seguido
+            static const int sola[] = { N_LADOS, N_GUINO, N_ARRIBA, N_PREGUNTA, N_RONDA, N_JUEGA, N_BIZCA, N_DESCONFIA, N_LADOS, N_GUINO };
+            if (v->humor == H_NORMAL || v->humor == H_CURIOSA) AboVivaNumero(v, sola[Azar(0, 9)], ahora);
+            v->t_num = ahora + (v->libre ? Azar(3200, 7500) : Azar(11000, 24000));
+        }
+    }
+    // el pestañeo, a destiempo y a veces doble
+    int cierra = v->humor == H_SUENO ? 170 : 80, abre = v->humor == H_SUENO ? 280 : 130;
+    if (v->humor != H_DORMIDA && (int32_t)(ahora - v->t_parp) >= 0) {
+        v->parp_ini = ahora;
+        v->t_parp = ahora + (Azar(0, 99) < 14 ? 340 : (uint32_t)Azar(1700, 5200));
+    }
+    int e = (int)(ahora - v->parp_ini), parp = 1000;
+    if (e < cierra) parp = 1000 - 930 * e / cierra;
+    else if (e < cierra + abre) parp = 70 + 930 * (e - cierra) / abre;
+    for (int i = 0; i < V_N; i++) {
+        int falta = v->tgt[i] - v->cur[i];
+        if (falta > -3 && falta < 3) v->cur[i] = v->tgt[i];
+        else v->cur[i] += falta * suavidad / 16;
+    }
+    // respira: sube y baja apenas (dormida, más hondo y más lento)
+    int resp = (v->humor == H_DORMIDA ? 3 : 2) * Seno((int)(ahora % 5200) * 360 / 5200) / 32767;
+    int gx = v->cur[V_GX] * 3 / 64, gy = v->cur[V_GY] * 3 / 64;      // el cuerpo es angosto: la mirada llega hasta 12 píxeles
+    int cx = kVivaCX + gx / 6, cy = kVivaCY + resp + gy / 8;       // el cuerpo acompaña un poquito a la mirada
+    if (cx != v->ult_cuerpo[0] || cy != v->ult_cuerpo[1]) {
+        v->ult_cuerpo[0] = cx; v->ult_cuerpo[1] = cy;
+        lv_obj_set_pos(v->cuerpo, cx - lv_obj_get_width(v->cuerpo) / 2, cy - lv_obj_get_height(v->cuerpo) / 2);
+        if (v->signo != nullptr) lv_obj_set_pos(v->signo, cx + 62, cy - 58);
+    }
+    for (int i = 0; i < 2; i++) {
+        int lado = i == 0 ? -1 : 1;
+        int w = kOjoW * v->cur[V_WI + i] / 1000;
+        int h = kOjoH * v->cur[V_HI + i] / 1000 * parp / 1000;
+        if (h < 4) h = 4;
+        int x = cx + kOjoDX[i] + gx - lado * v->cur[V_CONV] / 16 - w / 2;
+        int y = cy + kOjoDY + gy - h / 2;
+        if (x != v->ult[i][0] || y != v->ult[i][1] || w != v->ult[i][2] || h != v->ult[i][3]) {
+            v->ult[i][0] = x; v->ult[i][1] = y; v->ult[i][2] = w; v->ult[i][3] = h;
+            lv_obj_set_pos(v->ojo[i], x, y);
+            lv_obj_set_size(v->ojo[i], w, h);
+            int radio = (h < w ? h : w) / 2;                    // ovalados, como en el dibujo
+            lv_obj_set_style_radius(v->ojo[i], radio, 0);
+        }
+    }
+}
+bool AboVivaGesto(AboViva* v, const char* nombre) {
+    for (int i = 0; i < N_TOTAL; i++) {
+        if (strcmp(nombre, kVivaNombre[i]) == 0) {
+            if (!v->estatica) AboVivaNumero(v, i, lv_tick_get());
+            return true;
+        }
+    }
+    return false;
+}
+void AboVivaPoner(AboViva* v, const cJSON* e, const lv_image_dsc_t* cara) {
+    // el ánimo, si está libre para jugar y, si viene una cara fija ("n"), esa en vez de la viva
+    const char* h = AboTxt(e, "h", "");
+    int humor = strcmp(h, "atenta") == 0 ? H_ATENTA : strcmp(h, "piensa") == 0 ? H_PIENSA : strcmp(h, "sueno") == 0 ? H_SUENO
+              : strcmp(h, "dormida") == 0 ? H_DORMIDA : strcmp(h, "curiosa") == 0 ? H_CURIOSA : H_NORMAL;
+    if (humor != v->humor) { v->humor = humor; v->t_mirada = lv_tick_get(); }
+    bool libre = AboNum(e, "lb", 0) != 0;
+    if (libre != v->libre) { v->libre = libre; v->t_num = lv_tick_get() + (uint32_t)(libre ? 1500 : 12000); }
+    bool estatica = cara != nullptr;
+    if (estatica) lv_image_set_src(v->cara, cara);
+    if (estatica != v->estatica || estatica) {
+        v->estatica = estatica;
+        if (estatica) {
+            lv_obj_remove_flag(v->cara, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(v->cuerpo, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(v->ojo[0], LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(v->ojo[1], LV_OBJ_FLAG_HIDDEN);
+            if (v->signo != nullptr) lv_obj_add_flag(v->signo, LV_OBJ_FLAG_HIDDEN);
+            v->num = N_NADA;
+        } else {
+            lv_obj_add_flag(v->cara, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_remove_flag(v->cuerpo, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_remove_flag(v->ojo[0], LV_OBJ_FLAG_HIDDEN);
+            lv_obj_remove_flag(v->ojo[1], LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+}
+std::shared_ptr<AboViva> AboVivaCrear(lv_obj_t* panel, const lv_image_dsc_t* cuerpo, const lv_font_t* letra) {
+    auto v = std::make_shared<AboViva>();
+    memset(v.get(), 0, sizeof(AboViva));
+    v->panel = panel;
+    v->caja = lv_obj_create(panel);
+    lv_obj_remove_style_all(v->caja);
+    lv_obj_set_size(v->caja, 240, 192);
+    lv_obj_remove_flag(v->caja, LV_OBJ_FLAG_SCROLLABLE);
+    v->cuerpo = lv_image_create(v->caja);
+    lv_image_set_src(v->cuerpo, cuerpo);
+    for (int i = 0; i < 2; i++) {
+        v->ojo[i] = lv_obj_create(v->caja);
+        lv_obj_remove_style_all(v->ojo[i]);
+        lv_obj_set_style_bg_color(v->ojo[i], lv_color_hex(0x181B1F), 0);
+        lv_obj_set_style_bg_opa(v->ojo[i], LV_OPA_COVER, 0);
+        lv_obj_remove_flag(v->ojo[i], LV_OBJ_FLAG_CLICKABLE);
+    }
+    v->signo = lv_label_create(v->caja);
+    lv_obj_set_style_text_font(v->signo, letra, 0);
+    lv_obj_set_style_text_color(v->signo, lv_color_hex(0x5BC8F5), 0);
+    lv_label_set_text(v->signo, "?");
+    lv_obj_add_flag(v->signo, LV_OBJ_FLAG_HIDDEN);
+    v->cara = lv_image_create(v->caja);
+    lv_obj_center(v->cara);
+    lv_obj_set_pos(v->cara, 0, kVivaCY - 96);
+    lv_obj_add_flag(v->cara, LV_OBJ_FLAG_HIDDEN);
+    v->num = N_NADA;
+    v->ult_cuerpo[0] = -999;
+    v->ult[0][0] = v->ult[1][0] = -999;
+    for (int i = V_HI; i <= V_WD; i++) v->cur[i] = v->tgt[i] = 1000;
+    uint32_t ahora = lv_tick_get();
+    v->t_parp = ahora + 1200; v->parp_ini = ahora - 5000; v->t_mirada = ahora + 600; v->t_num = ahora + 9000;
+    v->reloj = lv_timer_create(AboVivaTic, 33, v.get());
+    return v;
 }
 }  // namespace
 
@@ -1184,6 +1418,13 @@ void LcdDisplay::AboActualizarPieza(AboPieza& p, const void* pieza_v, bool nueva
             lv_obj_align(p.obj, LV_ALIGN_CENTER, x - width_ / 2, y - height_ / 2);
             break;
         }
+    }
+    if (p.tipo == 'v' && p.viva != nullptr) {
+        const char* fija = AboTxt(e, "n", "");
+        auto caras = static_cast<LvglTheme*>(current_theme_)->emoji_collection();
+        auto imagen = (fija[0] != 0 && caras != nullptr) ? caras->GetEmojiImage(fija) : nullptr;
+        AboVivaPoner(static_cast<AboViva*>(p.viva), e, imagen != nullptr ? imagen->image_dsc() : nullptr);
+        lv_obj_align(p.obj, LV_ALIGN_CENTER, x - width_ / 2, y - height_ / 2);
     }
     if (AboNum(e, "oc", 0)) lv_obj_add_flag(p.obj, LV_OBJ_FLAG_HIDDEN);
     else lv_obj_remove_flag(p.obj, LV_OBJ_FLAG_HIDDEN);
@@ -1311,6 +1552,16 @@ void LcdDisplay::AboCrearPieza(const void* pieza_v) {
             }
             break;
         }
+        case 'v': {
+            auto caras = static_cast<LvglTheme*>(current_theme_)->emoji_collection();
+            auto cuerpo = caras != nullptr ? caras->GetEmojiImage("abo_cuerpo") : nullptr;
+            if (cuerpo == nullptr) return;
+            auto viva = AboVivaCrear(abo_panel_, cuerpo->image_dsc(), AboFuente(28, normal));
+            p.obj = viva->caja;
+            p.viva = viva.get();
+            abo_vivas_.push_back(viva);
+            break;
+        }
         default:
             return;
     }
@@ -1318,7 +1569,7 @@ void LcdDisplay::AboCrearPieza(const void* pieza_v) {
     lv_obj_remove_flag(p.obj, LV_OBJ_FLAG_CLICKABLE);
     AboActualizarPieza(p, e, true);
     const char* an = AboTxt(e, "an", "");
-    if (an[0] != 0) AboAnimar(p.obj, an, p.tipo);
+    if (an[0] != 0 && !(p.viva != nullptr && AboVivaGesto(static_cast<AboViva*>(p.viva), an))) AboAnimar(p.obj, an, p.tipo);
     abo_piezas_.push_back(p);
 }
 
@@ -1357,11 +1608,13 @@ void LcdDisplay::SetAboPantalla(const char* json) {
                 p.gesto = ag;
                 AboDetener(p.obj, p.tipo, p.tipo == 'i' ? AboNum(e, "o", 255) : 255, AboNum(e, "z", 256));
                 const char* an = AboTxt(e, "an", "");
-                if (an[0] != 0) AboAnimar(p.obj, an, p.tipo);
+                if (an[0] != 0 && !(p.viva != nullptr && AboVivaGesto(static_cast<AboViva*>(p.viva), an))) AboAnimar(p.obj, an, p.tipo);
             }
         }
     } else {
         for (auto& par : abo_parpadeos_) lv_anim_delete(par.get(), nullptr);
+        for (auto& viva : abo_vivas_) lv_timer_delete(static_cast<AboViva*>(viva.get())->reloj);
+        abo_vivas_.clear();
         lv_obj_clean(abo_panel_);
         abo_piezas_.clear();
         abo_puntos_.clear();
